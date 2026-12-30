@@ -6,9 +6,12 @@ Relay is a shift-handoff log for small teams. One active handoff per workspace,
 receipts when the incoming shift acknowledges an item, automatic carry-forward
 of unresolved work, and an append-only activity log.
 
+> **Live:** https://relay-chi-neon.vercel.app
+>
 > **Status:** Day 1 of 7 — product spec, Postgres schema, auth, workspace
-> creation, and the workspace empty-state dashboard are implemented. Handoffs,
-> invites, and item actions are scheduled in [`docs/backlog.md`](docs/backlog.md).
+> creation, the workspace empty-state dashboard, and the Neon + Vercel
+> production deployment are done. Handoffs, invites, and item actions are
+> scheduled in [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
 
@@ -89,11 +92,19 @@ src/server/              workspace services + tenant gate
 
 ## Deploying
 
-1. Push this repo to GitHub.
-2. Create a Neon project and copy the pooled connection string.
-3. Import the repo in Vercel and set `DATABASE_URL`, `BETTER_AUTH_SECRET`, and
-   `BETTER_AUTH_URL` (the Vercel URL).
-4. Apply migrations once with `DATABASE_URL=... npm run db:migrate`.
+Production is **https://relay-chi-neon.vercel.app** (Vercel project `aziz-3ee0/relay`)
+backed by Neon project `odd-river-73097195` (linked through `neon.ts`; `.neon`
+holds the project/branch mapping and is gitignored).
 
-Deployment is currently pending owner-owned GitHub/Vercel/Neon accounts — see
-Day 2.1 in the backlog.
+1. `DATABASE_URL` (pooled Neon) and `BETTER_AUTH_SECRET` (fresh 64-hex value)
+   are stored as Vercel Production + Preview environment variables.
+   `BETTER_AUTH_URL` is left unset so auth derives `https://$VERCEL_URL`; set it
+   explicitly once a custom domain exists.
+2. Migrations are applied to Neon from a machine with `DATABASE_URL` in
+   `.env.local`: `npm run db:migrate` (pull the Neon env with `neon env pull`
+   or `vercel env pull` if needed).
+3. Manual deploy: `vercel --prod`. Automatic deploys on push require connecting
+   the GitHub repo in the Vercel dashboard (Project → Settings → Git), since the
+   Vercel GitHub app is not installed on the account yet.
+4. When schema changes: `npm run db:generate`, commit the SQL, then
+   `npm run db:migrate` against Neon before/with the deploy.
