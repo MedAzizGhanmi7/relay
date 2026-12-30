@@ -145,7 +145,7 @@ orphan workspace row.
 
 | Variable | Local | Production (Vercel + Neon) |
 | --- | --- | --- |
-| `BETTER_AUTH_URL` | `http://localhost:3000` | `https://<project>.vercel.app` (or custom domain) |
+| `BETTER_AUTH_URL` | `http://localhost:3000` | Optional at first: when unset, `getBaseUrl()` derives `https://$VERCEL_URL`, so preview and production deployments work before a custom domain exists. Set explicitly once a custom domain is attached. |
 | `BETTER_AUTH_SECRET` | random 32-byte hex in `.env.local` | Vercel secret, different value |
 | `DATABASE_URL` | empty → PGlite | Neon pooled connection string (`sslmode=require`) |
 | `PGLITE_DATA_DIR` | optional, defaults `.data/relay` | unused |

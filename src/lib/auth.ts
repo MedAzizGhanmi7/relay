@@ -18,7 +18,17 @@ function getAuthSecret(): string {
 }
 
 function getBaseUrl(): string {
-  return process.env.BETTER_AUTH_URL?.trim() || "http://localhost:3000";
+  const explicit = process.env.BETTER_AUTH_URL?.trim();
+  if (explicit) return explicit;
+
+  // On Vercel, derive the current deployment URL so production and preview
+  // deployments both work before a custom domain is configured.
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return /^https?:\/\//.test(vercelUrl) ? vercelUrl : `https://${vercelUrl}`;
+  }
+
+  return "http://localhost:3000";
 }
 
 function createAuth() {

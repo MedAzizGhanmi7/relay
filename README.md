@@ -43,7 +43,7 @@ no Postgres install needed. Data persists in `./.data/relay`.
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `BETTER_AUTH_URL` | yes | `http://localhost:3000` locally; production URL on Vercel. |
+| `BETTER_AUTH_URL` | locally | `http://localhost:3000`. Optional on Vercel (falls back to `https://$VERCEL_URL`); set it when a custom domain is attached. |
 | `BETTER_AUTH_SECRET` | yes | 32+ random bytes as hex. Different value per environment. |
 | `DATABASE_URL` | production | Neon **pooled** Postgres URL. Empty → local PGlite. |
 | `PGLITE_DATA_DIR` | no | Override local data directory (default `.data/relay`; tests use `memory://`). |
