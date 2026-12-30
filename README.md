@@ -1,34 +1,99 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Relay
 
-## Getting Started
+**The shift ends. Nothing gets lost.**
 
-First, run the development server:
+Relay is a shift-handoff log for small teams. One active handoff per workspace,
+receipts when the incoming shift acknowledges an item, automatic carry-forward
+of unresolved work, and an append-only activity log.
+
+> **Status:** Day 1 of 7 — product spec, Postgres schema, auth, workspace
+> creation, and the workspace empty-state dashboard are implemented. Handoffs,
+> invites, and item actions are scheduled in [`docs/backlog.md`](docs/backlog.md).
+
+## Stack
+
+- **Next.js 16.5** (App Router, React 19, Server Actions) + **TypeScript strict**
+- **Tailwind CSS v4** with warm paper / ink / forest / signal-orange design tokens
+- **Better Auth 1.7** (email + password, `nextCookies`, Drizzle adapter)
+- **Drizzle ORM 0.45** with generated SQL migrations
+- **Postgres everywhere:** PGlite locally (`.data/relay`), **Neon** in production
+- **Zod 4** validation, **Vitest 5** unit/integration tests, **Playwright** smoke test
+
+Read more: [`docs/product-spec.md`](docs/product-spec.md) ·
+[`docs/architecture.md`](docs/architecture.md) ·
+[`docs/backlog.md`](docs/backlog.md)
+
+## Quick start
+
+Requirements: Node 20.9+ (Node 24 recommended), npm.
 
 ```bash
+npm install
+cp .env.example .env.local
+# Fill BETTER_AUTH_SECRET:
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+npm run db:migrate
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. Leave `DATABASE_URL` empty to use local PGlite —
+no Postgres install needed. Data persists in `./.data/relay`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-## Learn More
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `BETTER_AUTH_URL` | yes | `http://localhost:3000` locally; production URL on Vercel. |
+| `BETTER_AUTH_SECRET` | yes | 32+ random bytes as hex. Different value per environment. |
+| `DATABASE_URL` | production | Neon **pooled** Postgres URL. Empty → local PGlite. |
+| `PGLITE_DATA_DIR` | no | Override local data directory (default `.data/relay`; tests use `memory://`). |
 
-To learn more about Next.js, take a look at the following resources:
+## Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Next dev server (Turbopack). |
+| `npm run build` / `npm start` | Production build and serve. |
+| `npm run lint` | ESLint (Next flat config). |
+| `npm run typecheck` | `tsc --noEmit`. |
+| `npm test` | Vitest unit + PGlite integration tests. |
+| `npm run test:e2e` | Build, then run the Playwright smoke test (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
+| `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How it works (Day 1 slice)
 
-## Deploy on Vercel
+1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
+2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
+   Better Auth, and redirects to `/onboarding`.
+3. **Onboarding** (`/onboarding`) names the workspace. One transaction inserts
+   the workspace, the owner membership, and a `workspace.created` activity
+   record. Signed-in users with a workspace are redirected to theirs.
+4. **Workspace dashboard** (`/app/[slug]`) is gated by a membership join; missing
+   or unauthorized workspaces return 404. It shows the empty handoff state,
+   setup progress, and workspace details.
+5. **Sign out / sign in** (`/sign-in`) returns users to their first workspace.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+drizzle/                 SQL migrations
+scripts/migrate.ts       migration runner (PGlite or Neon)
+docs/                    product spec, architecture, backlog
+src/app/                 routes: landing, (auth), onboarding, app/[slug], actions, api/auth
+src/components/          brand, ui, auth, onboarding, app shell, marketing
+src/db/                  lazy database singleton + Drizzle schema
+src/lib/                 auth, session, validation, slug, activity, form state, utils
+src/server/              workspace services + tenant gate
+```
+
+## Deploying
+
+1. Push this repo to GitHub.
+2. Create a Neon project and copy the pooled connection string.
+3. Import the repo in Vercel and set `DATABASE_URL`, `BETTER_AUTH_SECRET`, and
+   `BETTER_AUTH_URL` (the Vercel URL).
+4. Apply migrations once with `DATABASE_URL=... npm run db:migrate`.
+
+Deployment is currently pending owner-owned GitHub/Vercel/Neon accounts — see
+Day 2.1 in the backlog.

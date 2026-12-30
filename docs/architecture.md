@@ -1,0 +1,197 @@
+# Relay — Architecture
+
+## Stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Framework | Next.js 16.5 (App Router, React 19, Turbopack) | Server Components + Server Actions keep the Day 1 surface small; one deployable. |
+| Language | TypeScript strict | `tsc --noEmit` runs in CI. |
+| Styling | Tailwind CSS v4 (`@theme inline` tokens) | Design tokens in `globals.css`; no config file needed. |
+| Auth | Better Auth 1.7 (`emailAndPassword`, `nextCookies`, Drizzle adapter) | Owns users, sessions, password hashing, and cookies. |
+| ORM | Drizzle ORM 0.45 (`pg-core`) | Typed SQL, explicit transactions, SQL-first migrations. |
+| Validation | Zod 4 | Shared between server actions and tests. |
+| Local DB | PGlite (`@electric-sql/pglite`, persisted in `.data/relay`) | Real Postgres engine, zero install, matches production SQL. |
+| Production DB | Neon serverless Postgres (`@neondatabase/serverless` Pool + `drizzle-orm/neon-serverless`) | Works on Vercel serverless; supports interactive transactions (`neon-http` does not). |
+| Tests | Vitest 5 (unit + PGlite integration), Playwright (smoke) | Fast service-level tests against real Postgres semantics. |
+
+> Note on `node_modules/next/dist/docs`: this project pinned Next 16.5.3. Cache
+> Components / `partialPrefetching` are disabled in `next.config.ts` so cookie
+> reads work without extra Suspense boundaries. Next 16 uses `proxy.ts` rather
+> than `middleware.ts` — Relay does not need either yet; authorization lives in
+> the server layout/actions.
+
+## Directory map
+
+```
+relay/
+├─ drizzle/                     generated SQL migrations (+ meta)
+├─ docs/                        product spec, architecture, backlog
+├─ scripts/migrate.ts           applies migrations to PGlite or DATABASE_URL
+├─ src/
+│  ├─ app/
+│  │  ├─ (auth)/                sign-in / sign-up pages + split-screen layout
+│  │  ├─ actions/               "use server" auth + workspace actions
+│  │  ├─ api/auth/[...all]/     Better Auth route handler
+│  │  ├─ app/[slug]/            authenticated workspace area
+│  │  ├─ onboarding/            first-run workspace creation
+│  │  ├─ layout.tsx, page.tsx   fonts, metadata, marketing landing page
+│  ├─ components/               brand, ui, auth, onboarding, app shell, marketing
+│  ├─ db/
+│  │  ├─ index.ts               lazy DB singleton (PGlite or Neon Pool)
+│  │  └─ schema/                auth.ts (Better Auth), relay.ts (domain)
+│  ├─ lib/                      auth config, session helpers, validation, slug,
+│  │                            activity action names, form state, utils
+│  └─ server/                   workspaces.ts (domain services),
+│                               workspace-context.ts (tenant gate)
+├─ .github/workflows/ci.yml     lint → typecheck → test → build
+└─ vitest.config.mts, playwright.config.ts
+```
+
+## Request flow
+
+### Authentication
+
+- `src/lib/auth.ts` constructs Better Auth lazily (`getAuth()`), backed by the
+  same Drizzle schema as the rest of the app: `user`, `session`, `account`,
+  `verification`.
+- `/api/auth/[...all]` exposes Better Auth's handler via `toNextJsHandler`.
+- Server actions call `auth.api.signUpEmail` / `signInEmail` / `signOut` with
+  `headers()` and the `nextCookies()` plugin (last in the plugin list) writes
+  the `Set-Cookie` header through Next's cookie store.
+- `src/lib/session.ts`:
+  - `readSession()` — uncached, for server actions.
+  - `getCurrentSession = cache(readSession)` — deduped per request for RSC.
+  - `requireUser()` — redirects to `/sign-in` if anonymous.
+  - `requireActionSession()` — same for actions.
+
+### Authorization and tenancy
+
+`getWorkspaceContext(slug)` in `src/server/workspace-context.ts` is the single
+gate for `/app/[slug]/layout.tsx` and pages beneath it:
+
+1. `requireUser()` ensures a valid session.
+2. `getWorkspaceAccess(userId, slug)` joins `workspace` with `membership` on
+   both `workspaceId` and `userId`.
+3. No row → `notFound()` (404) for both "workspace missing" and "not a member".
+
+Every future mutation must take `userId` from the session and re-check
+membership in its service function. UI hiding is never the control.
+
+All domain tables carry `workspace_id` with FK cascade, and queries always
+filter by the workspace resolved from membership.
+
+### Server actions
+
+- `src/app/actions/auth.ts` — sign up, sign in, sign out.
+- `src/app/actions/workspace.ts` — create workspace.
+
+`/sign-in` and `/sign-up` call `redirectIfSignedIn()` (`src/server/redirects.ts`)
+so an authenticated visitor goes straight to their first workspace (or
+`/onboarding`). Password inputs are controlled by React state so a failed
+validation round-trip keeps what the user typed instead of clearing the fields
+(React 19 resets uncontrolled form inputs after an action completes).
+
+Actions return a typed `{ status, message?, fieldErrors?, values? }` state for
+`useActionState` (field errors from `collectFieldErrors`) and `redirect()` on
+success. Expected auth failures (bad credentials, duplicate email, rate limit)
+are mapped from `APIError` to friendly messages; unexpected errors are logged
+and produce a generic message.
+
+### Workspace creation transaction
+
+`createWorkspaceForUser(userId, name)` (`src/server/workspaces.ts`):
+
+```
+BEGIN
+  INSERT workspace (name, slug = slugify(name)-random6, createdById)
+  INSERT membership (workspaceId, userId, role = owner)
+  INSERT activity_log (workspaceId, actorId, action = workspace.created, metadata)
+COMMIT
+```
+
+An integration test proves the rollback: a failing membership insert leaves no
+orphan workspace row.
+
+### Database access
+
+`src/db/index.ts` exposes a lazy `getDb()` singleton:
+
+- If `DATABASE_URL` is set → `new Pool({ connectionString, max: 5 })` with
+  `drizzle-orm/neon-serverless`.
+- Otherwise → `PGlite` at `PGLITE_DATA_DIR ?? .data/relay` with
+  `drizzle-orm/pglite`.
+- Both are typed through `Database = PgDatabase<PgQueryResultHKT, typeof schema>`
+  so services such as `createWorkspaceForUser(userId, name, db = getDb())` are
+  driver-agnostic and injectable in tests.
+- `serverExternalPackages: ["@electric-sql/pglite"]` keeps PGlite out of the
+  bundle. The `.data/` mkdir call uses a `turbopackIgnore` hint so build output
+  tracing stays scoped.
+
+### Schema highlights (`src/db/schema/relay.ts`)
+
+- `workspace.slug` unique; `membership (workspace_id, user_id)` unique;
+  `membership.user_id` indexed.
+- `invitation.token_hash` unique — raw tokens are never stored.
+- `handoff`: partial unique index `handoff_one_active_per_workspace` on
+  `(workspace_id) WHERE status = 'active'` — the "one current handoff" rule is
+  enforced by the database, not only by code.
+- `handoff_item`: unique index on `carried_from_item_id` (nullable — Postgres
+  allows many NULLs), indexes for `(handoff_id, status)` and
+  `(workspace_id, status)`, plus `acknowledged_by`/`resolved_by` FKs to `user`.
+- `activity_log`: `workspace_id` indexed, `actor_id` FK, JSONB `metadata`,
+  append-only by convention (no update/delete service methods).
+
+## Environment and deployment
+
+| Variable | Local | Production (Vercel + Neon) |
+| --- | --- | --- |
+| `BETTER_AUTH_URL` | `http://localhost:3000` | `https://<project>.vercel.app` (or custom domain) |
+| `BETTER_AUTH_SECRET` | random 32-byte hex in `.env.local` | Vercel secret, different value |
+| `DATABASE_URL` | empty → PGlite | Neon pooled connection string (`sslmode=require`) |
+| `PGLITE_DATA_DIR` | optional, defaults `.data/relay` | unused |
+
+- `scripts/migrate.ts` loads `.env.local` then `.env`, and runs Drizzle's
+  migrator against PGlite or the Neon pool. `npm run db:migrate` is the single
+  command in both environments; in CI/Vercel run it before/with deploys, or use
+  `drizzle-kit migrate` in a release step.
+- Migrations are generated SQL committed under `drizzle/` (`db:generate`).
+- On Vercel, `DATABASE_URL` switches the runtime to Neon automatically; the
+  PGlite branch is never taken. Running migrations against Neon requires the
+  WebSocket transport that `@neondatabase/serverless` Pool provides via Node 24's
+  global `WebSocket`.
+- Known tradeoff: the Neon pool is cached on `globalThis` per server instance;
+  serverless instances each hold up to 5 connections. Acceptable for early
+  access; revisit with a smaller pool or HTTP driver for read-only queries if
+  connection limits become a problem.
+
+## Testing strategy
+
+- **Unit (Vitest):** Zod schemas (email normalization, password policy,
+  confirm mismatch, workspace name rules) and slug generation.
+- **Integration (Vitest + in-memory PGlite):** runs real migrations from
+  `drizzle/`, then exercises workspace creation (membership + activity +
+  rollback), listing order, member counts, and the 404-equivalent access gate.
+- **E2E smoke (Playwright):** sign-up → onboarding → create workspace →
+  dashboard → sign out → sign in → wrong password → signed-in redirects; plus
+  non-member workspace gets 404 and duplicate email shows a friendly error. Runs
+  a production build on port 3100 with an isolated `PGLITE_DATA_DIR`
+  (`.data/e2e`) and `RELAY_E2E=1` (disables Better Auth's 3-per-10s limit for
+  the test run only). `PLAYWRIGHT_CHANNEL=chrome` reuses an installed browser
+  instead of Playwright's downloaded Chromium.
+- **CI:** GitHub Actions on push/PR runs two jobs: `verify` (`npm ci`, `lint`,
+  `typecheck`, `test`, `build`) and `e2e` (installs Chromium, runs the Playwright
+  smoke suite). Both use throwaway auth secrets and no `DATABASE_URL`.
+
+## Deliberate Day 1 tradeoffs
+
+- **No email delivery.** No domain yet; everything is in-app and invite links
+  are copy-paste. Better Auth email verification is off. Resend can be added
+  later without schema changes (verification table already exists).
+- **No route-level middleware.** Server layout + per-action session checks are
+  simpler to reason about and impossible to bypass via client navigation.
+- **Non-member → 404** instead of 403 to avoid leaking existence of slugs.
+- **Sidebar items for Handoffs / Activity / Team / Settings are visibly locked**
+  ("Soon") so the Day 1 UI does not pretend to ship features that do not exist.
+- **PGlite local-first** keeps the repo cloneable and testable without cloud
+  credentials; production parity is preserved because both drivers speak
+  Postgres SQL through Drizzle.

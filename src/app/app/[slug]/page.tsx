@@ -1,0 +1,346 @@
+import type { Metadata } from "next";
+import {
+  Check,
+  Circle,
+  Inbox,
+  LockKeyhole,
+  PenLine,
+  RotateCw,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import { eyebrowClasses } from "@/components/ui/styles";
+import { cn, formatDate, getFirstName } from "@/lib/utils";
+import { getWorkspaceContext } from "@/server/workspace-context";
+import { getWorkspaceMemberCount } from "@/server/workspaces";
+
+export const metadata: Metadata = {
+  title: "Workspace overview",
+};
+
+const handoffSteps = [
+  {
+    number: "01",
+    title: "Outgoing shift writes it",
+    description: "Open items, owners, priority, and a due time when it matters.",
+    icon: PenLine,
+  },
+  {
+    number: "02",
+    title: "Incoming shift acknowledges",
+    description: "Each item gets a receipt: who has seen it, and when.",
+    icon: Check,
+  },
+  {
+    number: "03",
+    title: "Open items carry forward",
+    description: "Unresolved work moves to the next handoff automatically.",
+    icon: RotateCw,
+  },
+] as const;
+
+export default async function WorkspaceOverviewPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const context = await getWorkspaceContext(slug);
+  const memberCount = await getWorkspaceMemberCount(context.workspace.id);
+
+  const firstName = getFirstName(context.user.name);
+  const roleLabel = context.role === "owner" ? "Owner" : "Member";
+  const memberLabel = `${memberCount} ${memberCount === 1 ? "member" : "members"}`;
+  const createdLabel = formatDate(context.workspace.createdAt);
+
+  const setupSteps = [
+    {
+      title: "Create your account",
+      description: "You are signed in with a secure session.",
+      state: "done",
+    },
+    {
+      title: "Set up your workspace",
+      description: `${context.workspace.name} is live with you as ${roleLabel.toLowerCase()}.`,
+      state: "done",
+    },
+    {
+      title: "Invite your team",
+      description: "Single-use invite links for the other side of the shift.",
+      state: "next",
+    },
+    {
+      title: "Run your first handoff",
+      description: "Write open items and watch the receipts come in.",
+      state: "later",
+    },
+  ] as const;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
+      <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className={`${eyebrowClasses} text-ink-muted`}>
+            Workspace overview
+          </p>
+          <h1 className="mt-2.5 font-display text-[2.4rem] leading-[0.98] font-bold tracking-[-0.045em] text-balance sm:text-[3rem]">
+            Welcome, {firstName}.
+          </h1>
+          <p className="mt-3 max-w-xl text-[0.98rem] leading-relaxed text-ink-soft">
+            Your workspace is live. Everything your team needs to hand off a
+            shift cleanly will live right here.
+          </p>
+        </div>
+
+        <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-paper-raised px-3.5 py-2 text-xs font-semibold text-ink-soft shadow-[2px_2px_0_0_rgba(22,33,27,0.08)]">
+          <span
+            className="animate-soft-pulse size-2 rounded-full bg-signal"
+            aria-hidden="true"
+          />
+          Workspace live
+        </div>
+      </header>
+
+      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <section
+          aria-labelledby="active-handoff-heading"
+          className="overflow-hidden rounded-[1.75rem] border border-ink bg-paper-raised shadow-[7px_7px_0_0_var(--color-ink)]"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-ink/10 px-5 py-4 sm:px-7">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="size-2 rounded-full bg-signal"
+                aria-hidden="true"
+              />
+              <span className="font-mono text-[0.65rem] font-semibold tracking-[0.16em] text-ink uppercase">
+                Active handoff
+              </span>
+            </div>
+            <span className="rounded-full border border-line bg-paper px-3 py-1 font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-soft uppercase">
+              None yet
+            </span>
+          </div>
+
+          <div className="px-5 py-7 sm:px-7 sm:py-9">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+              <div className="max-w-lg">
+                <h2
+                  id="active-handoff-heading"
+                  className="font-display text-[2rem] leading-[1.02] font-bold tracking-[-0.04em] text-balance sm:text-[2.35rem]"
+                >
+                  Your handoff board is clear.
+                </h2>
+                <p className="mt-3 text-[0.97rem] leading-relaxed text-ink-soft">
+                  No active handoff yet. Once your crew writes one, every open
+                  item will appear here with an owner, priority, and a receipt.
+                </p>
+              </div>
+              <span
+                className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-ink/10 bg-lime-soft text-forest"
+                aria-hidden="true"
+              >
+                <Inbox className="size-6" />
+              </span>
+            </div>
+
+            <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-3">
+              {handoffSteps.map((step) => {
+                const Icon = step.icon;
+                return (
+                  <div
+                    key={step.number}
+                    className="rounded-2xl border border-line bg-paper p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[0.62rem] font-semibold tracking-[0.16em] text-ink-muted">
+                        {step.number}
+                      </span>
+                      <Icon
+                        className="size-4 text-signal-deep"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <p className="mt-4 text-sm leading-tight font-bold">
+                      {step.title}
+                    </p>
+                    <p className="mt-1.5 text-[0.82rem] leading-relaxed text-ink-soft">
+                      {step.description}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-dashed border-line-strong bg-paper p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-signal/20 bg-signal-soft text-signal-deep"
+                  aria-hidden="true"
+                >
+                  <LockKeyhole className="size-4" />
+                </span>
+                <div>
+                  <p className="text-sm leading-snug font-bold">
+                    Handoff creation unlocks next.
+                  </p>
+                  <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">
+                    We are building the invite flow first, then your first
+                    handoff.
+                  </p>
+                </div>
+              </div>
+              <span className="self-start rounded-full border border-line bg-paper-raised px-3 py-1 font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-soft uppercase sm:self-center">
+                Up next
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <div className="space-y-6">
+          <section
+            aria-labelledby="getting-started-heading"
+            className="rounded-[1.75rem] border border-line bg-paper-raised p-5 sm:p-6"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2
+                id="getting-started-heading"
+                className="font-display text-xl font-bold tracking-[-0.03em]"
+              >
+                Getting started
+              </h2>
+              <span className="font-mono text-[0.62rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
+                2 of 4
+              </span>
+            </div>
+
+            <div
+              className="mt-4 h-1.5 overflow-hidden rounded-full bg-paper-deep"
+              role="progressbar"
+              aria-label="Workspace setup progress"
+              aria-valuemin={0}
+              aria-valuemax={4}
+              aria-valuenow={2}
+            >
+              <div className="h-full w-1/2 rounded-full bg-signal" />
+            </div>
+
+            <ol className="mt-4 space-y-1">
+              {setupSteps.map((step, index) => {
+                const isDone = step.state === "done";
+                return (
+                  <li
+                    key={step.title}
+                    className="flex items-start gap-3 rounded-xl px-1 py-2.5"
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border",
+                        isDone
+                          ? "border-forest bg-forest text-lime"
+                          : "border-line-strong bg-paper text-ink-muted",
+                      )}
+                    >
+                      {isDone ? (
+                        <Check className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Circle className="size-2.5 fill-current" aria-hidden="true" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p
+                          className={cn(
+                            "text-sm leading-tight font-bold",
+                            !isDone && "text-ink-soft",
+                          )}
+                        >
+                          {step.title}
+                        </p>
+                        {step.state === "next" ? (
+                          <span className="rounded-full bg-signal-soft px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] text-signal-deep uppercase">
+                            Up next
+                          </span>
+                        ) : null}
+                        {step.state === "later" ? (
+                          <span className="rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] text-ink-muted uppercase">
+                            After
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-[0.8rem] leading-relaxed text-ink-muted">
+                        {step.description}
+                      </p>
+                    </div>
+                    <span className="sr-only">
+                      Step {index + 1}:{" "}
+                      {isDone ? "complete" : "not complete"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+
+          <section
+            aria-labelledby="workspace-details-heading"
+            className="paper-noise relative overflow-hidden rounded-[1.75rem] border border-forest-deep bg-forest-deep p-5 text-paper sm:p-6"
+          >
+            <div
+              className="bg-grid-dark pointer-events-none absolute inset-0"
+              aria-hidden="true"
+            />
+            <div className="relative z-10">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-lime font-display text-lg font-bold text-forest">
+                  {context.workspace.name.trim().charAt(0).toUpperCase() || "R"}
+                </span>
+                <div className="min-w-0">
+                  <p className="font-mono text-[0.58rem] font-semibold tracking-[0.16em] text-paper/50 uppercase">
+                    Your workspace
+                  </p>
+                  <h2
+                    id="workspace-details-heading"
+                    className="truncate font-display text-xl leading-tight font-bold tracking-[-0.03em]"
+                  >
+                    {context.workspace.name}
+                  </h2>
+                </div>
+              </div>
+
+              <dl className="mt-5 space-y-3 border-t border-paper/10 pt-4 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-2 text-paper/55">
+                    <ShieldCheck className="size-4" aria-hidden="true" />
+                    Your role
+                  </dt>
+                  <dd className="font-semibold">{roleLabel}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-2 text-paper/55">
+                    <Users className="size-4" aria-hidden="true" />
+                    Team
+                  </dt>
+                  <dd className="font-semibold">{memberLabel}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-paper/55">Created</dt>
+                  <dd className="font-semibold">{createdLabel}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-paper/55">Workspace link</dt>
+                  <dd className="max-w-[10rem] truncate font-mono text-[0.7rem] text-lime">
+                    /app/{context.workspace.slug}
+                  </dd>
+                </div>
+              </dl>
+
+              <p className="mt-5 rounded-xl border border-paper/10 bg-paper/5 px-3 py-2.5 text-xs leading-relaxed text-paper/65">
+                Only people you invite can open this workspace.
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
