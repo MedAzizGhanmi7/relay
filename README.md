@@ -103,8 +103,9 @@ holds the project/branch mapping and is gitignored).
 2. Migrations are applied to Neon from a machine with `DATABASE_URL` in
    `.env.local`: `npm run db:migrate` (pull the Neon env with `neon env pull`
    or `vercel env pull` if needed).
-3. Manual deploy: `vercel --prod`. Automatic deploys on push require connecting
-   the GitHub repo in the Vercel dashboard (Project → Settings → Git), since the
-   Vercel GitHub app is not installed on the account yet.
+3. Deploys are automatic: the Vercel project is connected to
+   `MedAzizGhanmi7/relay` on GitHub, so pushes to `main` ship to production and
+   pull requests get preview URLs. Manual deploy remains available with
+   `vercel --prod`.
 4. When schema changes: `npm run db:generate`, commit the SQL, then
    `npm run db:migrate` against Neon before/with the deploy.
