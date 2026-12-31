@@ -33,19 +33,20 @@ relay/
 │  │  ├─ actions/               "use server" auth, workspace, invite, handoff, and item actions
 │  │  ├─ api/auth/[...all]/     Better Auth route handler
 │  │  ├─ app/[slug]/            authenticated workspace area
-│  │  │  ├─ page.tsx            overview (active handoff or empty state)
+│  │  │  ├─ page.tsx            overview (live handoff, checklist, recent activity)
+│  │  │  ├─ activity/           paginated workspace activity feed
 │  │  │  ├─ team/               members + invite links
 │  │  │  └─ handoffs/           index, new, [id] detail
 │  │  ├─ onboarding/            first-run workspace creation
 │  │  ├─ layout.tsx, page.tsx   fonts, metadata, marketing landing page
-│  ├─ components/               brand, ui, auth, onboarding, team, handoffs, app shell, marketing
+│  ├─ components/               brand, ui, auth, onboarding, team, handoffs, activity, app shell, marketing
 │  ├─ db/
 │  │  ├─ index.ts               lazy DB singleton (PGlite or Neon Pool)
 │  │  └─ schema/                auth.ts (Better Auth), relay.ts (domain)
 │  ├─ lib/                      auth config, session helpers, validation, slug,
-│  │                            activity action names, form state, utils
-│  └─ server/                   workspaces.ts, invites.ts, handoffs.ts, handoff-items.ts
-│                               (domain services), workspace-context.ts (tenant gate)
+│  │                            activity action names, activity formatter, form state, utils
+│  └─ server/                   workspaces.ts, invites.ts, handoffs.ts, handoff-items.ts,
+│                               activity.ts (domain services), workspace-context.ts (tenant gate)
 ├─ .github/workflows/ci.yml     lint → typecheck → test → build
 └─ vitest.config.mts, playwright.config.ts
 ```
@@ -211,7 +212,11 @@ COMMIT
   returns `null` for malformed/unknown ids so the page can `notFound()`). The
   detail query also joins the acknowledger/resolver users for receipt names and
   self-joins `handoff_item` → `handoff` through `carried_from_item_id` to expose
-  `carriedFrom: { handoffId, sequence, title }` for the origin link.
+  `carriedFrom: { handoffId, sequence, title }` for the origin link, plus the
+  reverse self-join on the unique `carried_from_item_id` index to expose
+  `carriedTo: { handoffId, sequence, title }` so a completed handoff's item links
+  forward to the copy that continued it. Following those links walks an item's
+  chain across any number of supersessions.
 
 ### Item state machine (`src/server/handoff-items.ts`)
 
@@ -249,9 +254,35 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
   untouched.
 - Detail UI (`src/app/app/[slug]/handoffs/[id]/page.tsx`,
   `src/components/handoffs/item-actions.tsx`, `add-item-form.tsx`) groups items
-  by status, renders receipts and the carried-from link, and offers only the
-  actions valid for each state via server actions with pending and inline error
-  states. Completed handoffs render no action buttons and no add-item form.
+  by status, renders receipts plus carried-from and carried-into links, and
+  offers only the actions valid for each state via server actions with pending
+  and inline error states. Completed handoffs render no action buttons and no
+  add-item form.
+
+### Activity feed (`src/server/activity.ts`, `src/lib/activity-format.ts`)
+
+- `listActivity(workspaceId, { page, pageSize })` returns one newest-first page
+  of `activity_log` (`order by created_at desc, id desc`; default 20 per page,
+  clamped to 1–50), a total count, and `page` / `totalPages`. Page numbers are
+  normalized (nonsense → 1, past the end → last page) so `?page=` can never
+  crash the page.
+- Every row is filtered by `workspace_id`; the actor name comes from a
+  left join (deleted actors render as a former teammate). The service also
+  collects every handoff id referenced by the page's rows — `handoff_id` and
+  metadata keys `handoffId`, `fromHandoffId`, `toHandoffId`,
+  `supersededByHandoffId`, `supersededHandoffId` — and resolves them in one
+  workspace-scoped query, so a foreign id can never link into another tenant's
+  handoff.
+- `describeActivity(input, { slug, handoffs })` is a pure presenter that turns
+  each action type into text/entity/link parts plus an icon key and tone. It
+  reads metadata defensively (string/number/role guards), never emits raw
+  metadata or JSON, falls back to metadata labels without a link when a handoff
+  row is gone, and renders an unknown action as a neutral “updated the
+  workspace.” sentence.
+- `/app/[slug]/activity` (members only via the workspace layout gate) renders
+  the feed with actor initials, relative + absolute UTC timestamps, and
+  previous/next links while `totalPages > 1`. The overview fetches the same
+  service with `pageSize: 5` for its Recent activity card.
 
 ### Database access
 
@@ -311,8 +342,11 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
 
 - **Unit (Vitest):** Zod schemas (email normalization, password policy,
   confirm mismatch, workspace name rules, invite role, handoff title/items/
-  priority/due-date and nested error paths), slug generation, and
-  `sanitizeNextPath` / `authHref` open-redirect guards.
+  priority/due-date and nested error paths), slug generation,
+  `sanitizeNextPath` / `authHref` open-redirect guards, `formatRelativeTime`,
+  and the activity formatter (every action type, singular/plural counts,
+  missing metadata, missing actor, foreign/missing handoff refs, unknown
+  actions never leaking metadata).
 - **Integration (Vitest + in-memory PGlite):** runs real migrations from
   `drizzle/`, then exercises workspace creation (membership + activity +
   rollback), listing order, member counts, and the 404-equivalent access gate;
@@ -329,8 +363,19 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
   tests cover the full transition matrix (every status × action, receipts,
   cleared fields, activity metadata), invalid transitions and completed
   handoffs writing nothing, non-member/cross-workspace/malformed/unknown ids,
-  add-item owner validation and active-only rule, ordering, and detail receipts
-  plus carried-from origin links.
+  add-item owner validation and active-only rule, ordering, detail receipts
+  plus carried-from origin links and forward carried-into links across an
+  A → B → C chain; activity tests cover newest-first ordering, pagination and
+  page/pageSize clamping, empty workspaces, actor names, tenant isolation
+  (including foreign handoff references in metadata), and real mutation events
+  resolving their handoffs.
+- **E2E activity + history:** `e2e/activity.spec.ts` runs a two-user journey
+  (owner invites, teammate joins, acknowledges, adds, resolves, reopens; owner
+  supersedes) asserting every mutation appears in the feed with the right actor,
+  sentence, handoff/team link, and relative + absolute timestamps with no raw
+  JSON, plus the overview's five most recent events and “View all” link; a
+  second test walks three handoffs in index order and follows a repeatedly
+  carried item's chain #1 → #2 → #3 and back through the links.
 - **E2E item lifecycle:** `e2e/handoff-items.spec.ts` walks
   acknowledge → resolve → reopen → resolve-from-open with receipts, counters,
   and per-state buttons (invalid actions absent at every step), checks the
@@ -341,7 +386,8 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
   non-member workspace 404 and duplicate email; invites cover a two-user
   journey (owner creates link → invitee signs up via `?next=` → accepts →
   becomes a member; reuse and already-member states; non-owner has no invite
-  form; off-site `next` ignored; mobile Team + Handoffs nav active states);
+  form; off-site `next` ignored; mobile Team + Handoffs links with Settings
+  visibly locked);
   handoffs cover validation, creating a two-item handoff (priority, owner,
   due), detail counts, the overview active card replacing the empty state and
   advancing setup progress, a second handoff superseding the first with
@@ -362,9 +408,17 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
 - **No route-level middleware.** Server layout + per-action session checks are
   simpler to reason about and impossible to bypass via client navigation.
 - **Non-member → 404** instead of 403 to avoid leaking existence of slugs.
-- **Sidebar items for Activity / Settings are visibly locked** ("Soon") so the
-  UI does not pretend to ship features that do not exist yet. Overview, Team,
-  and Handoffs are real links with path-based active state.
+- **Settings stays visibly locked** ("Soon") in the nav so the UI does not
+  pretend to ship features that do not exist yet. Overview, Handoffs, Activity,
+  and Team are real links with path-based active state.
+- **Activity is page-based, not infinite.** `?page=` keeps the feed shareable
+  and server-rendered without client state; 20 rows per page is plenty for a
+  small team's shift history, and the index `(workspace_id, created_at)` keeps
+  the count and page queries cheap.
+- **Activity metadata is presentation input, not markup.** The formatter only
+  reads known keys through type guards and links handoffs only after a
+  workspace-scoped lookup, so old or malformed rows degrade to a safe sentence
+  instead of breaking the feed or exposing raw JSON.
 - **Completed handoffs are read-only history.** Supersession carries unresolved
   items forward and leaves resolved ones behind; no item transition or add-item
   call is accepted on a completed handoff, and the detail page hides those

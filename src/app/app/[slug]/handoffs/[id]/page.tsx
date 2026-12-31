@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowUpRight,
   CalendarClock,
   CheckCheck,
   CircleCheck,
@@ -121,6 +122,19 @@ function ItemCard({
             <History className="size-3.5" aria-hidden="true" />
             Carried from Handoff #{item.carriedFrom.sequence}:{" "}
             {item.carriedFrom.title}
+          </Link>
+        </p>
+      ) : null}
+
+      {item.carriedTo ? (
+        <p className="mt-2 text-xs">
+          <Link
+            href={`/app/${slug}/handoffs/${item.carriedTo.handoffId}`}
+            className="inline-flex items-center gap-1.5 font-semibold text-ink-soft underline decoration-line-strong underline-offset-4 transition-colors hover:text-signal-deep"
+          >
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            Carried into Handoff #{item.carriedTo.sequence}:{" "}
+            {item.carriedTo.title}
           </Link>
         </p>
       ) : null}

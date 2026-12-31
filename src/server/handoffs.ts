@@ -56,6 +56,12 @@ export type HandoffDetailItem = {
     sequence: number;
     title: string;
   } | null;
+  /** Where a carried-forward source item went, for the forward link. */
+  carriedTo: {
+    handoffId: string;
+    sequence: number;
+    title: string;
+  } | null;
   createdAt: Date;
   acknowledgedAt: Date | null;
   acknowledgedByName: string | null;
@@ -593,6 +599,8 @@ export async function getHandoffDetail(
   const resolver = alias(user, "item_resolver");
   const sourceItem = alias(handoffItem, "source_item");
   const sourceHandoff = alias(handoff, "source_handoff");
+  const targetItem = alias(handoffItem, "target_item");
+  const targetHandoff = alias(handoff, "target_handoff");
 
   const itemRows = await db
     .select({
@@ -613,6 +621,9 @@ export async function getHandoffDetail(
       sourceHandoffId: sourceHandoff.id,
       sourceHandoffSequence: sourceHandoff.sequence,
       sourceHandoffTitle: sourceHandoff.shiftLabel,
+      targetHandoffId: targetHandoff.id,
+      targetHandoffSequence: targetHandoff.sequence,
+      targetHandoffTitle: targetHandoff.shiftLabel,
     })
     .from(handoffItem)
     .leftJoin(user, eq(handoffItem.ownerId, user.id))
@@ -620,6 +631,8 @@ export async function getHandoffDetail(
     .leftJoin(resolver, eq(handoffItem.resolvedById, resolver.id))
     .leftJoin(sourceItem, eq(handoffItem.carriedFromItemId, sourceItem.id))
     .leftJoin(sourceHandoff, eq(sourceItem.handoffId, sourceHandoff.id))
+    .leftJoin(targetItem, eq(targetItem.carriedFromItemId, handoffItem.id))
+    .leftJoin(targetHandoff, eq(targetItem.handoffId, targetHandoff.id))
     .where(
       and(
         eq(handoffItem.workspaceId, workspaceId),
@@ -636,6 +649,9 @@ export async function getHandoffDetail(
       sourceHandoffId,
       sourceHandoffSequence,
       sourceHandoffTitle,
+      targetHandoffId,
+      targetHandoffSequence,
+      targetHandoffTitle,
       ...item
     }) => ({
       ...item,
@@ -645,6 +661,16 @@ export async function getHandoffDetail(
               handoffId: sourceHandoffId,
               sequence: sourceHandoffSequence,
               title: sourceHandoffTitle,
+            }
+          : null,
+      carriedTo:
+        targetHandoffId &&
+        targetHandoffSequence !== null &&
+        targetHandoffTitle
+          ? {
+              handoffId: targetHandoffId,
+              sequence: targetHandoffSequence,
+              title: targetHandoffTitle,
             }
           : null,
     }),

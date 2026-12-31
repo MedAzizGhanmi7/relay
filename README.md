@@ -8,12 +8,13 @@ of unresolved work, and an append-only activity log.
 
 > **Live:** https://relay-chi-neon.vercel.app
 >
-> **Status:** Day 4 of 7 — production deployment on Neon + Vercel, auth and
+> **Status:** Day 5 of 7 — production deployment on Neon + Vercel, auth and
 > workspace creation, single-use invite links, the Team page, handoffs
-> (create, supersede, carry forward, detail + index), and item lifecycle
-> (acknowledge, resolve, reopen, add mid-shift, receipts, carried-from links)
-> are done. Activity and settings are scheduled in
-> [`docs/backlog.md`](docs/backlog.md).
+> (create, supersede, carry forward, detail + index), item lifecycle
+> (acknowledge, resolve, reopen, add mid-shift, receipts, carried-from links),
+> handoff history with forward carry links, the paginated activity feed, and
+> the overview's live recent activity are done. Notifications and settings are
+> scheduled in [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
 
@@ -61,12 +62,12 @@ no Postgres install needed. Data persists in `./.data/relay`.
 | `npm run build` / `npm start` | Production build and serve. |
 | `npm run lint` | ESLint (Next flat config). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites, handoffs, item lifecycle). |
-| `npm run test:e2e` | Build, then run the Playwright smoke, invite, handoff, and item-lifecycle journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, activity formatting, workspaces, invites, handoffs, item lifecycle, activity feed). |
+| `npm run test:e2e` | Build, then run the Playwright smoke, invite, handoff, item-lifecycle, and activity/history journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
 | `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
 | `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-## How it works (Days 1–4)
+## How it works (Days 1–5)
 
 1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
 2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
@@ -76,9 +77,11 @@ no Postgres install needed. Data persists in `./.data/relay`.
    the workspace, the owner membership, and a `workspace.created` activity
    record. Signed-in users with a workspace are redirected to theirs.
 4. **Workspace dashboard** (`/app/[slug]`) is gated by a membership join; missing
-   or unauthorized workspaces return 404. It shows the empty handoff state or
-   the active handoff card (title, summary, open/acknowledged/resolved counts,
-   link to detail), setup progress, and workspace details.
+   or unauthorized workspaces return 404. It shows the empty handoff state (or
+   the active handoff card with title, summary, and open/acknowledged/resolved
+   counts), the getting-started checklist that checks off each finished step,
+   the five most recent activity entries with a link to the full feed, and
+   workspace details.
 5. **Team & invites** (`/app/[slug]/team`) lists members with roles and join
    dates. Owners pick a role (member or owner) and generate a single-use link;
    only the SHA-256 hash of the 32-byte token is stored, so the link is shown
@@ -101,7 +104,8 @@ no Postgres install needed. Data persists in `./.data/relay`.
    concurrent create returns a friendly conflict message.
 8. **Item lifecycle** (`/app/[slug]/handoffs/[id]`) shows items grouped by
    status with receipts (“Maya Chen acknowledged at …”), a carried-from link to
-   the originating handoff, and only the actions valid for the current state:
+   the originating handoff, a forward “Carried into Handoff #N” link on
+   completed handoffs, and only the actions valid for the current state:
    `open` → Acknowledge or Resolve, `acknowledged` → Resolve, `resolved` →
    Reopen. Every transition is re-validated server-side inside one transaction
    (handoff then item locked `FOR UPDATE`, status guard in the `UPDATE`)
@@ -110,10 +114,20 @@ no Postgres install needed. Data persists in `./.data/relay`.
    errors. Reopen clears both receipts for a clean open item. The active
    handoff also has an inline add-item form that creates an `open` item
    (validated by the same Zod schema, owner must be a workspace member) and logs
-   `item.created`; completed handoffs stay read-only with no action buttons or
-   add form.
-9. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
-   their validated `next` destination.
+   `item.created`; completed handoffs stay read-only with a clear banner, no
+   action buttons, and no add form. The handoffs index pins the active handoff
+   first and lists completed ones newest-first with creator and resolved /
+   carried counts.
+9. **Activity feed** (`/app/[slug]/activity`) is a members-only, paginated
+   (`?page=`, 20 per page) newest-first view of `activity_log`. Every action
+   type is rendered as a human sentence with the actor's initials, relative and
+   absolute timestamps, and links to the handoffs or team page it references.
+   Metadata is read defensively with safe fallbacks for missing fields, former
+   members, or unknown actions — raw JSON is never shown, and referenced
+   handoffs are resolved only inside the same workspace. Page, overview, and
+   handoff views read live database state on every request.
+10. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
+    their validated `next` destination.
 
 ## Project structure
 
@@ -122,10 +136,10 @@ drizzle/                 SQL migrations
 scripts/migrate.ts       migration runner (PGlite or Neon)
 docs/                    product spec, architecture, backlog
 src/app/                 routes: landing, (auth), onboarding, invite/[token], app/[slug], actions, api/auth
-src/components/          brand, ui, auth, onboarding, team, handoffs, app shell + nav, marketing
+src/components/          brand, ui, auth, onboarding, team, handoffs, activity, app shell + nav, marketing
 src/db/                  lazy database singleton + Drizzle schema
-src/lib/                 auth, session, validation, next-path, slug, activity, form state, utils
-src/server/              workspace, invite, handoff, and handoff-item services, tenant gate, request origin
+src/lib/                 auth, session, validation, next-path, slug, activity, activity-format, form state, utils
+src/server/              workspace, invite, handoff, handoff-item, and activity services, tenant gate, request origin
 ```
 
 ## Deploying

@@ -31,7 +31,7 @@ const NAV_ITEMS: NavItem[] = [
     segment: "/handoffs",
     enabled: true,
   },
-  { label: "Activity", icon: History, segment: "/activity", enabled: false },
+  { label: "Activity", icon: History, segment: "/activity", enabled: true },
   { label: "Team", icon: Users, segment: "/team", enabled: true },
   {
     label: "Settings",

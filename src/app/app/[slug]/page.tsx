@@ -11,9 +11,11 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { ActivityItem } from "@/components/activity/activity-item";
 import { ButtonLink } from "@/components/ui/button";
 import { eyebrowClasses } from "@/components/ui/styles";
 import { cn, formatDate, getFirstName } from "@/lib/utils";
+import { listActivity } from "@/server/activity";
 import { getActiveHandoff } from "@/server/handoffs";
 import { getWorkspaceContext } from "@/server/workspace-context";
 import { getWorkspaceMemberCount } from "@/server/workspaces";
@@ -50,10 +52,12 @@ export default async function WorkspaceOverviewPage({
 }) {
   const { slug } = await params;
   const context = await getWorkspaceContext(slug);
-  const [memberCount, activeHandoff] = await Promise.all([
+  const [memberCount, activeHandoff, recentActivity] = await Promise.all([
     getWorkspaceMemberCount(context.workspace.id),
     getActiveHandoff(context.workspace.id),
+    listActivity(context.workspace.id, { page: 1, pageSize: 5 }),
   ]);
+  const now = new Date();
 
   const firstName = getFirstName(context.user.name);
   const roleLabel = context.role === "owner" ? "Owner" : "Member";
@@ -414,6 +418,49 @@ export default async function WorkspaceOverviewPage({
                 );
               })}
             </ol>
+          </section>
+
+          <section
+            aria-labelledby="recent-activity-heading"
+            className="rounded-[1.75rem] border border-line bg-paper-raised p-5 sm:p-6"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2
+                id="recent-activity-heading"
+                className="font-display text-xl font-bold tracking-[-0.03em]"
+              >
+                Recent activity
+              </h2>
+              <ButtonLink
+                href={`/app/${context.workspace.slug}/activity`}
+                variant="ghost"
+                size="sm"
+                className="-mr-3"
+              >
+                View all
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </ButtonLink>
+            </div>
+
+            {recentActivity.items.length === 0 ? (
+              <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+                Nothing has happened yet. Workspace events and handoff updates
+                will appear here as your team works.
+              </p>
+            ) : (
+              <ol className="mt-2 divide-y divide-line">
+                {recentActivity.items.map((entry) => (
+                  <ActivityItem
+                    key={entry.id}
+                    entry={entry}
+                    handoffs={recentActivity.handoffs}
+                    slug={context.workspace.slug}
+                    now={now}
+                    compact
+                  />
+                ))}
+              </ol>
+            )}
           </section>
 
           <section

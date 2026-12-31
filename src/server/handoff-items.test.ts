@@ -748,6 +748,7 @@ describe("handoff detail receipts and origins", () => {
       acknowledgedByName: "Jordan Lee",
       resolvedByName: null,
       carriedFrom: null,
+      carriedTo: null,
       ownerName: "Jordan Lee",
     });
     expect(firstPass.acknowledgedAt?.toISOString()).toBe(
@@ -761,6 +762,7 @@ describe("handoff detail receipts and origins", () => {
       acknowledgedByName: null,
       resolvedByName: "Alex Morgan",
       carriedFrom: null,
+      carriedTo: null,
     });
     expect(firstStays.resolvedAt?.toISOString()).toBe(
       resolved.resolvedAt?.toISOString(),
@@ -792,6 +794,7 @@ describe("handoff detail receipts and origins", () => {
         sequence: 1,
         title: "Day → Night",
       },
+      carriedTo: null,
       acknowledgedAt: null,
       acknowledgedByName: null,
       resolvedAt: null,
@@ -802,6 +805,7 @@ describe("handoff detail receipts and origins", () => {
       detailTwo!.items.some((item) => item.title === "Stays resolved"),
     ).toBe(false);
     expect(findItem(detailTwo!.items, "Fresh item").carriedFrom).toBeNull();
+    expect(findItem(detailTwo!.items, "Fresh item").carriedTo).toBeNull();
 
     // The completed handoff is read-only, including its resolved item.
     const detailOneAfter = await getHandoffDetail(ws.id, first.id, db);
@@ -819,6 +823,11 @@ describe("handoff detail receipts and origins", () => {
     expect(firstPassAfter).toMatchObject({
       status: "carried_forward",
       carriedFrom: null,
+      carriedTo: {
+        handoffId: second.id,
+        sequence: 2,
+        title: "Night → Day",
+      },
     });
     expect(
       findItem(detailOneAfter!.items, "Stays resolved").status,
@@ -842,5 +851,77 @@ describe("handoff detail receipts and origins", () => {
     );
     expect(await itemRow(staysResolved.id)).toEqual(resolved);
     expect(await activityRows(ws.id)).toHaveLength(logsBefore.length);
+
+    // A third handoff extends the chain: each completed copy points forward to
+    // the next copy, and the newest copy points back to its origin.
+    const third = await createHandoff(
+      OWNER_ID,
+      ws.id,
+      { title: "Day → Night again", items: [{ title: "Another fresh item" }] },
+      db,
+    );
+    const detailThree = await getHandoffDetail(ws.id, third.id, db);
+    expect(detailThree).not.toBeNull();
+    expect(detailThree!.items.map((item) => item.title).sort()).toEqual(
+      ["Another fresh item", "Fresh item", "Pass me along"].sort(),
+    );
+    const thirdCopy = findItem(detailThree!.items, "Pass me along");
+    expect(thirdCopy).toMatchObject({
+      status: "open",
+      carriedFromItemId: carriedCopy.id,
+      carriedFrom: {
+        handoffId: second.id,
+        sequence: 2,
+        title: "Night → Day",
+      },
+      carriedTo: null,
+    });
+    expect(findItem(detailThree!.items, "Fresh item")).toMatchObject({
+      status: "open",
+      carriedFrom: {
+        handoffId: second.id,
+        sequence: 2,
+        title: "Night → Day",
+      },
+      carriedTo: null,
+    });
+    expect(findItem(detailThree!.items, "Another fresh item").carriedFrom).toBeNull();
+
+    const detailTwoAfter = await getHandoffDetail(ws.id, second.id, db);
+    expect(detailTwoAfter!.status).toBe("completed");
+    const secondCopyAfter = findItem(detailTwoAfter!.items, "Pass me along");
+    expect(secondCopyAfter).toMatchObject({
+      status: "carried_forward",
+      carriedFrom: {
+        handoffId: first.id,
+        sequence: 1,
+        title: "Day → Night",
+      },
+      carriedTo: {
+        handoffId: third.id,
+        sequence: 3,
+        title: "Day → Night again",
+      },
+    });
+    // "Fresh item" was still open when #2 was superseded, so it moved too.
+    expect(findItem(detailTwoAfter!.items, "Fresh item")).toMatchObject({
+      status: "carried_forward",
+      carriedFrom: null,
+      carriedTo: {
+        handoffId: third.id,
+        sequence: 3,
+        title: "Day → Night again",
+      },
+    });
+
+    // The first completed copy still points at handoff #2.
+    const detailOneFinal = await getHandoffDetail(ws.id, first.id, db);
+    expect(
+      findItem(detailOneFinal!.items, "Pass me along").carriedTo,
+    ).toEqual({
+      handoffId: second.id,
+      sequence: 2,
+      title: "Night → Day",
+    });
   });
 });
