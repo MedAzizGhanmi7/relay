@@ -78,8 +78,15 @@ test("owner invites a teammate; invitee signs up through the link and joins", as
   expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   await expect(page.getByText("Your invite link is ready")).toBeVisible();
 
+  // Headless Chromium denies clipboard writes unless permission is granted.
+  await page
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("button", { name: "Copied!" })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe(inviteUrl);
 
   // Pending invites list shows the new invite (without exposing the token).
   await expect(page.getByText("1 pending")).toBeVisible();
