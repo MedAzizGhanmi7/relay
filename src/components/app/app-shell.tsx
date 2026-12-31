@@ -1,18 +1,9 @@
-import {
-  ArrowUpRight,
-  ClipboardList,
-  History,
-  LayoutDashboard,
-  LockKeyhole,
-  LogOut,
-  Settings,
-  Users,
-} from "lucide-react";
-import Link from "next/link";
+import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { signOutAction } from "@/app/actions/auth";
+import { WorkspaceNav } from "@/components/app/workspace-nav";
 import { Logo } from "@/components/brand/logo";
-import { cn, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 
 type AppShellProps = {
   children: ReactNode;
@@ -26,14 +17,6 @@ type AppShellProps = {
     email: string;
   };
 };
-
-const navItems = [
-  { label: "Overview", icon: LayoutDashboard, active: true },
-  { label: "Handoffs", icon: ClipboardList, active: false },
-  { label: "Activity", icon: History, active: false },
-  { label: "Team", icon: Users, active: false },
-  { label: "Settings", icon: Settings, active: false },
-] as const;
 
 function WorkspaceMark({ name }: { name: string }) {
   const letter = name.trim().charAt(0).toUpperCase() || "R";
@@ -109,50 +92,7 @@ export function AppShell({
             </div>
           </div>
 
-          <nav aria-label="Workspace" className="mt-6 flex-1">
-            <p className="px-3 pb-2 font-mono text-[0.6rem] font-semibold tracking-[0.16em] text-ink-muted uppercase">
-              Your workspace
-            </p>
-            <ul className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                if (item.active) {
-                  return (
-                    <li key={item.label}>
-                      <Link
-                        href={`/app/${workspace.slug}`}
-                        aria-current="page"
-                        className="flex items-center gap-3 rounded-xl border border-ink bg-ink px-3 py-2.5 text-sm font-semibold text-paper shadow-[2px_2px_0_0_var(--color-signal)]"
-                      >
-                        <Icon className="size-4" aria-hidden="true" />
-                        {item.label}
-                        <ArrowUpRight
-                          className="ml-auto size-3.5 text-paper/50"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </li>
-                  );
-                }
-
-                return (
-                  <li key={item.label}>
-                    <span
-                      aria-disabled="true"
-                      className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted"
-                    >
-                      <Icon className="size-4" aria-hidden="true" />
-                      {item.label}
-                      <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] uppercase">
-                        <LockKeyhole className="size-2.5" aria-hidden="true" />
-                        Soon
-                      </span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+          <WorkspaceNav slug={workspace.slug} variant="sidebar" />
 
           <div className="mt-4 border-t border-line pt-3">
             <div className="flex items-center gap-3 px-2 pb-3">
@@ -190,32 +130,7 @@ export function AppShell({
             </div>
             <SignOutButton variant="mobile" />
           </div>
-          <nav
-            aria-label="Workspace"
-            className="flex gap-1.5 overflow-x-auto border-t border-line/70 px-4 py-2"
-          >
-            <Link
-              href={`/app/${workspace.slug}`}
-              aria-current="page"
-              className="shrink-0 rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-paper"
-            >
-              Overview
-            </Link>
-            {navItems.slice(1).map((item) => (
-              <span
-                key={item.label}
-                aria-disabled="true"
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-ink-muted",
-                )}
-              >
-                {item.label}
-                <span className="font-mono text-[0.52rem] tracking-[0.08em] uppercase opacity-70">
-                  Soon
-                </span>
-              </span>
-            ))}
-          </nav>
+          <WorkspaceNav slug={workspace.slug} variant="mobile" />
         </header>
 
         <main className="min-w-0">{children}</main>

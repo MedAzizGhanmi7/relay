@@ -20,3 +20,24 @@ export type WorkspaceFormState = {
 };
 
 export const initialWorkspaceFormState: WorkspaceFormState = { status: "idle" };
+
+export type InviteFormState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+  fieldErrors?: Record<string, string>;
+  createdInvite?: {
+    url: string;
+    role: "owner" | "member";
+    expiresAt: string;
+  };
+};
+
+export const initialInviteFormState: InviteFormState = { status: "idle" };
+
+export type AcceptInviteState = {
+  status: "idle" | "error";
+  message?: string;
+  workspaceSlug?: string;
+};
+
+export const initialAcceptInviteState: AcceptInviteState = { status: "idle" };

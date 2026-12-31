@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/lib/auth";
 import type { AuthFormState } from "@/lib/form-state";
+import { sanitizeNextPath } from "@/lib/next-path";
 import { getWorkspacesForUser } from "@/server/workspaces";
 import {
   collectFieldErrors,
@@ -43,6 +44,8 @@ export async function signUpAction(
     confirmPassword: readField(formData, "confirmPassword"),
   };
   const values = { name: raw.name, email: raw.email };
+  // Re-validate on the server: a hidden field is still user input.
+  const next = sanitizeNextPath(readField(formData, "next"));
 
   const parsed = signUpSchema.safeParse(raw);
   if (!parsed.success) {
@@ -95,7 +98,7 @@ export async function signUpAction(
     };
   }
 
-  redirect("/onboarding");
+  redirect(next ?? "/onboarding");
 }
 
 export async function signInAction(
@@ -109,6 +112,7 @@ export async function signInAction(
     password: readField(formData, "password"),
   };
   const values = { email: raw.email };
+  const next = sanitizeNextPath(readField(formData, "next"));
 
   const parsed = signInSchema.safeParse(raw);
   if (!parsed.success) {
@@ -151,6 +155,10 @@ export async function signInAction(
       message: "Something went wrong on our side. Please try again.",
       values,
     };
+  }
+
+  if (next) {
+    redirect(next);
   }
 
   const workspaces = await getWorkspacesForUser(userId);

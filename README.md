@@ -8,10 +8,10 @@ of unresolved work, and an append-only activity log.
 
 > **Live:** https://relay-chi-neon.vercel.app
 >
-> **Status:** Day 1 of 7 — product spec, Postgres schema, auth, workspace
-> creation, the workspace empty-state dashboard, and the Neon + Vercel
-> production deployment are done. Handoffs, invites, and item actions are
-> scheduled in [`docs/backlog.md`](docs/backlog.md).
+> **Status:** Day 2 of 7 — production deployment on Neon + Vercel, auth and
+> workspace creation, single-use invite links, the Team page, and the real Team
+> navigation link are done. Handoffs and item actions are scheduled in
+> [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
 
@@ -59,23 +59,35 @@ no Postgres install needed. Data persists in `./.data/relay`.
 | `npm run build` / `npm start` | Production build and serve. |
 | `npm run lint` | ESLint (Next flat config). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm test` | Vitest unit + PGlite integration tests. |
-| `npm run test:e2e` | Build, then run the Playwright smoke test (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites). |
+| `npm run test:e2e` | Build, then run the Playwright smoke + invite journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
 | `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
 | `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-## How it works (Day 1 slice)
+## How it works (Days 1–2)
 
 1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
 2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
-   Better Auth, and redirects to `/onboarding`.
+   Better Auth, and redirects to `/onboarding` (or to a validated relative
+   `next` destination, e.g. an invite link).
 3. **Onboarding** (`/onboarding`) names the workspace. One transaction inserts
    the workspace, the owner membership, and a `workspace.created` activity
    record. Signed-in users with a workspace are redirected to theirs.
 4. **Workspace dashboard** (`/app/[slug]`) is gated by a membership join; missing
    or unauthorized workspaces return 404. It shows the empty handoff state,
    setup progress, and workspace details.
-5. **Sign out / sign in** (`/sign-in`) returns users to their first workspace.
+5. **Team & invites** (`/app/[slug]/team`) lists members with roles and join
+   dates. Owners pick a role (member or owner) and generate a single-use link;
+   only the SHA-256 hash of the 32-byte token is stored, so the link is shown
+   once. Links expire after 7 days and log `member.invited`.
+6. **Invite landing** (`/invite/[token]`) sends signed-out visitors through
+   sign-in or sign-up (preserving a validated `next` path, never an off-site
+   redirect). Accepting runs in one transaction: validate hash, not accepted,
+   not expired, not already a member, insert the membership with the
+   invitation's own role, mark it accepted, and log `member.joined`. Reused,
+   expired, invalid, and already-member cases each show an explicit state.
+7. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
+   their validated `next` destination.
 
 ## Project structure
 
@@ -83,11 +95,11 @@ no Postgres install needed. Data persists in `./.data/relay`.
 drizzle/                 SQL migrations
 scripts/migrate.ts       migration runner (PGlite or Neon)
 docs/                    product spec, architecture, backlog
-src/app/                 routes: landing, (auth), onboarding, app/[slug], actions, api/auth
-src/components/          brand, ui, auth, onboarding, app shell, marketing
+src/app/                 routes: landing, (auth), onboarding, invite/[token], app/[slug], actions, api/auth
+src/components/          brand, ui, auth, onboarding, team, app shell + nav, marketing
 src/db/                  lazy database singleton + Drizzle schema
-src/lib/                 auth, session, validation, slug, activity, form state, utils
-src/server/              workspace services + tenant gate
+src/lib/                 auth, session, validation, next-path, slug, activity, form state, utils
+src/server/              workspace + invite services, tenant gate, request origin
 ```
 
 ## Deploying

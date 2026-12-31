@@ -77,7 +77,11 @@ export const membership = pgTable(
 );
 
 /**
- * A single-use invite link. Only the SHA-256 hash of the raw token is stored.
+ * A single-use invite link. Only the SHA-256 hash of the raw token is stored,
+ * so the shareable URL can only be shown once, at creation time.
+ *
+ * `email` is optional: Relay has no email delivery yet, so invites are
+ * copy-paste links and are not tied to an address.
  */
 export const invitation = pgTable(
   "invitation",
@@ -86,7 +90,7 @@ export const invitation = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspace.id, { onDelete: "cascade" }),
-    email: text("email").notNull(),
+    email: text("email"),
     role: memberRoleEnum("role").default("member").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
     invitedById: text("invited_by_id")

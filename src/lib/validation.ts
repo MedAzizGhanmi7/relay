@@ -55,6 +55,16 @@ export const createWorkspaceSchema = z.object({
 
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 
+export const inviteRoleSchema = z.enum(["owner", "member"], {
+  error: "Choose a valid role.",
+});
+
+export const createInviteSchema = z.object({
+  role: inviteRoleSchema.default("member"),
+});
+
+export type CreateInviteInput = z.infer<typeof createInviteSchema>;
+
 /** Flatten Zod issues into the first error per top-level field. */
 export function collectFieldErrors(error: z.ZodError): Record<string, string> {
   const fieldErrors: Record<string, string> = {};

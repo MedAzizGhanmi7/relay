@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
 import { inputBaseClasses, labelClasses } from "@/components/ui/styles";
 import { initialAuthFormState } from "@/lib/form-state";
+import { authHref } from "@/lib/next-path";
 import { cn } from "@/lib/utils";
 
-export function SignUpForm() {
+export function SignUpForm({ nextPath }: { nextPath?: string | null }) {
   const [state, formAction, pending] = useActionState(
     signUpAction,
     initialAuthFormState,
@@ -34,10 +35,13 @@ export function SignUpForm() {
         Start handing off cleanly.
       </h1>
       <p className="mt-3 text-[0.98rem] leading-relaxed text-ink-soft">
-        One account, then your workspace. It takes about ten seconds.
+        {nextPath?.startsWith("/invite/")
+          ? "Create your account and we'll take you straight back to your invite."
+          : "One account, then your workspace. It takes about ten seconds."}
       </p>
 
       <form action={formAction} className="mt-8 space-y-5">
+        {nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
         {state.message ? <FormAlert message={state.message} /> : null}
 
         <div>
@@ -156,7 +160,7 @@ export function SignUpForm() {
       <p className="mt-6 text-center text-sm text-ink-soft">
         Already have an account?{" "}
         <Link
-          href="/sign-in"
+          href={authHref("/sign-in", nextPath)}
           className="font-semibold text-ink underline decoration-signal decoration-2 underline-offset-4 transition-colors hover:text-signal-deep"
         >
           Sign in

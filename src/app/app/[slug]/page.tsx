@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import {
+  ArrowRight,
   Check,
   Circle,
   Inbox,
-  LockKeyhole,
   PenLine,
   RotateCw,
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { ButtonLink } from "@/components/ui/button";
 import { eyebrowClasses } from "@/components/ui/styles";
 import { cn, formatDate, getFirstName } from "@/lib/utils";
 import { getWorkspaceContext } from "@/server/workspace-context";
@@ -53,6 +54,8 @@ export default async function WorkspaceOverviewPage({
   const memberLabel = `${memberCount} ${memberCount === 1 ? "member" : "members"}`;
   const createdLabel = formatDate(context.workspace.createdAt);
 
+  const hasTeam = memberCount > 1;
+
   const setupSteps = [
     {
       title: "Create your account",
@@ -66,8 +69,10 @@ export default async function WorkspaceOverviewPage({
     },
     {
       title: "Invite your team",
-      description: "Single-use invite links for the other side of the shift.",
-      state: "next",
+      description: hasTeam
+        ? `${memberLabel} on the team — invites live on the Team page.`
+        : "Single-use invite links for the other side of the shift.",
+      state: hasTeam ? "done" : "next",
     },
     {
       title: "Run your first handoff",
@@ -75,6 +80,12 @@ export default async function WorkspaceOverviewPage({
       state: "later",
     },
   ] as const;
+  const completedSteps = setupSteps.filter(
+    (step) => step.state === "done",
+  ).length;
+  const progressPercent = Math.round(
+    (completedSteps / setupSteps.length) * 100,
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 lg:px-10 lg:py-10">
@@ -177,21 +188,30 @@ export default async function WorkspaceOverviewPage({
                   className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-signal/20 bg-signal-soft text-signal-deep"
                   aria-hidden="true"
                 >
-                  <LockKeyhole className="size-4" />
+                  <Users className="size-4" />
                 </span>
                 <div>
                   <p className="text-sm leading-snug font-bold">
-                    Handoff creation unlocks next.
+                    {hasTeam
+                      ? "Your team is on board."
+                      : "Bring the other shift on board."}
                   </p>
                   <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">
-                    We are building the invite flow first, then your first
-                    handoff.
+                    {hasTeam
+                      ? "Invite links and member roles are ready whenever someone new joins."
+                      : "Create a single-use invite link on the Team page. Handoff creation unlocks next."}
                   </p>
                 </div>
               </div>
-              <span className="self-start rounded-full border border-line bg-paper-raised px-3 py-1 font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-soft uppercase sm:self-center">
-                Up next
-              </span>
+              <ButtonLink
+                href={`/app/${context.workspace.slug}/team`}
+                variant="outline"
+                size="sm"
+                className="self-start sm:self-center"
+              >
+                {hasTeam ? "Open Team" : "Invite your team"}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </ButtonLink>
             </div>
           </div>
         </section>
@@ -209,7 +229,7 @@ export default async function WorkspaceOverviewPage({
                 Getting started
               </h2>
               <span className="font-mono text-[0.62rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
-                2 of 4
+                {completedSteps} of {setupSteps.length}
               </span>
             </div>
 
@@ -218,10 +238,13 @@ export default async function WorkspaceOverviewPage({
               role="progressbar"
               aria-label="Workspace setup progress"
               aria-valuemin={0}
-              aria-valuemax={4}
-              aria-valuenow={2}
+              aria-valuemax={setupSteps.length}
+              aria-valuenow={completedSteps}
             >
-              <div className="h-full w-1/2 rounded-full bg-signal" />
+              <div
+                className="h-full rounded-full bg-signal"
+                style={{ width: `${progressPercent}%` }}
+              />
             </div>
 
             <ol className="mt-4 space-y-1">

@@ -84,10 +84,15 @@ filter by the workspace resolved from membership.
 
 - `src/app/actions/auth.ts` — sign up, sign in, sign out.
 - `src/app/actions/workspace.ts` — create workspace.
+- `src/app/actions/invites.ts` — create invite (owner-only, returns the link
+  once for the copy panel) and accept invite.
 
 `/sign-in` and `/sign-up` call `redirectIfSignedIn()` (`src/server/redirects.ts`)
-so an authenticated visitor goes straight to their first workspace (or
-`/onboarding`). Password inputs are controlled by React state so a failed
+so an authenticated visitor goes straight to a validated relative `next`
+destination (e.g. `/invite/<token>`), their first workspace, or `/onboarding`.
+The same `sanitizeNextPath()` (`src/lib/next-path.ts`) is re-applied to the
+hidden `next` field inside `signInAction` / `signUpAction`, so an off-site URL
+can never become an open redirect. Password inputs are controlled by React state so a failed
 validation round-trip keeps what the user typed instead of clearing the fields
 (React 19 resets uncontrolled form inputs after an action completes).
 
@@ -112,6 +117,35 @@ COMMIT
 An integration test proves the rollback: a failing membership insert leaves no
 orphan workspace row.
 
+### Invite flow (`src/server/invites.ts`)
+
+- `createInvite(userId, workspaceId, { role })` re-checks that the caller has an
+  `owner` membership (UI hiding is not the control), generates a 32-byte random
+  token (`base64url`, 43 chars), stores only its SHA-256 hash with a 7-day
+  expiry, and logs `member.invited` in the same transaction. The raw token is
+  returned once to the caller for the copyable `/invite/<token>` URL.
+- `getInviteByToken(token)` hashes the token and joins workspace + inviter for
+  the landing page. It returns a `pending | accepted | expired` status; unknown
+  tokens return `null` (404).
+- `acceptInvite(userId, token)` runs in one transaction:
+
+```
+BEGIN
+  SELECT invitation ... WHERE token_hash = sha256(token) FOR UPDATE
+  -- reject: missing (invalid), accepted_at set (accepted), expires_at <= now (expired)
+  SELECT workspace ...
+  SELECT membership ... -- reject already_member with the workspace slug
+  INSERT membership (role = invitation.role)   -- never a caller-supplied role
+  UPDATE invitation SET accepted_at = now(), accepted_by_id = userId
+    WHERE accepted_at IS NULL                    -- second line of defence
+  INSERT activity_log (action = member.joined, metadata = { invitationId, role })
+COMMIT
+```
+
+The row lock serializes concurrent accepts of the same token. Because the role
+always comes from the invitation row, ownership in workspace A never carries
+into workspace B.
+
 ### Database access
 
 `src/db/index.ts` exposes a lazy `getDb()` singleton:
@@ -131,7 +165,9 @@ orphan workspace row.
 
 - `workspace.slug` unique; `membership (workspace_id, user_id)` unique;
   `membership.user_id` indexed.
-- `invitation.token_hash` unique — raw tokens are never stored.
+- `invitation.token_hash` unique — raw tokens are never stored. `email` is
+  nullable: Relay has no email delivery yet, so invite links are copy-paste and
+  not tied to an address. `accepted_at` / `accepted_by_id` mark single use.
 - `handoff`: partial unique index `handoff_one_active_per_workspace` on
   `(workspace_id) WHERE status = 'active'` — the "one current handoff" rule is
   enforced by the database, not only by code.
@@ -167,13 +203,21 @@ orphan workspace row.
 ## Testing strategy
 
 - **Unit (Vitest):** Zod schemas (email normalization, password policy,
-  confirm mismatch, workspace name rules) and slug generation.
+  confirm mismatch, workspace name rules, invite role), slug generation, and
+  `sanitizeNextPath` / `authHref` open-redirect guards.
 - **Integration (Vitest + in-memory PGlite):** runs real migrations from
   `drizzle/`, then exercises workspace creation (membership + activity +
-  rollback), listing order, member counts, and the 404-equivalent access gate.
-- **E2E smoke (Playwright):** sign-up → onboarding → create workspace →
-  dashboard → sign out → sign in → wrong password → signed-in redirects; plus
-  non-member workspace gets 404 and duplicate email shows a friendly error. Runs
+  rollback), listing order, member counts, and the 404-equivalent access gate;
+  invites cover owner-only creation, hash-only storage (raw token absent from
+  rows and metadata), 7-day expiry, accept success, reuse, expiry,
+  already-member, unknown token, role isolation across workspaces, member and
+  pending-invite listings.
+- **E2E (Playwright):** smoke covers sign-up → onboarding → create workspace →
+  dashboard → sign out → sign in → wrong password → signed-in redirects, plus
+  non-member workspace 404 and duplicate email; invites cover a two-user
+  journey (owner creates link → invitee signs up via `?next=` → accepts →
+  becomes a member; reuse and already-member states; non-owner has no invite
+  form; off-site `next` ignored; mobile Team nav active state). Runs
   a production build on port 3100 with an isolated `PGLITE_DATA_DIR`
   (`.data/e2e`) and `RELAY_E2E=1` (disables Better Auth's 3-per-10s limit for
   the test run only). `PLAYWRIGHT_CHANNEL=chrome` reuses an installed browser
@@ -182,7 +226,7 @@ orphan workspace row.
   `typecheck`, `test`, `build`) and `e2e` (installs Chromium, runs the Playwright
   smoke suite). Both use throwaway auth secrets and no `DATABASE_URL`.
 
-## Deliberate Day 1 tradeoffs
+## Deliberate tradeoffs
 
 - **No email delivery.** No domain yet; everything is in-app and invite links
   are copy-paste. Better Auth email verification is off. Resend can be added
@@ -190,8 +234,12 @@ orphan workspace row.
 - **No route-level middleware.** Server layout + per-action session checks are
   simpler to reason about and impossible to bypass via client navigation.
 - **Non-member → 404** instead of 403 to avoid leaking existence of slugs.
-- **Sidebar items for Handoffs / Activity / Team / Settings are visibly locked**
-  ("Soon") so the Day 1 UI does not pretend to ship features that do not exist.
+- **Sidebar items for Handoffs / Activity / Settings are visibly locked**
+  ("Soon") so the UI does not pretend to ship features that do not exist yet.
+  Overview and Team are real links with path-based active state.
+- **Invite tokens are shown once.** Only the SHA-256 hash is stored, so the
+  Team page lists pending invites by role and expiry without being able to
+  recover the link. A lost link means creating a new invite.
 - **PGlite local-first** keeps the repo cloneable and testable without cloud
   credentials; production parity is preserved because both drivers speak
   Postgres SQL through Drizzle.

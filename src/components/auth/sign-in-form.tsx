@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
 import { inputBaseClasses, labelClasses } from "@/components/ui/styles";
 import { initialAuthFormState } from "@/lib/form-state";
+import { authHref } from "@/lib/next-path";
 import { cn } from "@/lib/utils";
 
-export function SignInForm() {
+export function SignInForm({ nextPath }: { nextPath?: string | null }) {
   const [state, formAction, pending] = useActionState(
     signInAction,
     initialAuthFormState,
@@ -31,10 +32,13 @@ export function SignInForm() {
         Pick up where you left off.
       </h1>
       <p className="mt-3 text-[0.98rem] leading-relaxed text-ink-soft">
-        Sign in to open your workspace and see what needs a hand.
+        {nextPath?.startsWith("/invite/")
+          ? "Sign in and we'll take you straight back to your invite."
+          : "Sign in to open your workspace and see what needs a hand."}
       </p>
 
       <form action={formAction} className="mt-8 space-y-5">
+        {nextPath ? <input type="hidden" name="next" value={nextPath} /> : null}
         {state.message ? <FormAlert message={state.message} /> : null}
 
         <div>
@@ -104,7 +108,7 @@ export function SignInForm() {
       <p className="mt-7 text-center text-sm text-ink-soft">
         New to Relay?{" "}
         <Link
-          href="/sign-up"
+          href={authHref("/sign-up", nextPath)}
           className="font-semibold text-ink underline decoration-signal decoration-2 underline-offset-4 transition-colors hover:text-signal-deep"
         >
           Create an account
