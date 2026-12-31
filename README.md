@@ -8,10 +8,11 @@ of unresolved work, and an append-only activity log.
 
 > **Live:** https://relay-chi-neon.vercel.app
 >
-> **Status:** Day 3 of 7 — production deployment on Neon + Vercel, auth and
-> workspace creation, single-use invite links, the Team page, and handoffs
-> (create, supersede, carry forward, detail + index) are done. Item
-> acknowledge/resolve, activity, and settings are scheduled in
+> **Status:** Day 4 of 7 — production deployment on Neon + Vercel, auth and
+> workspace creation, single-use invite links, the Team page, handoffs
+> (create, supersede, carry forward, detail + index), and item lifecycle
+> (acknowledge, resolve, reopen, add mid-shift, receipts, carried-from links)
+> are done. Activity and settings are scheduled in
 > [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
@@ -60,12 +61,12 @@ no Postgres install needed. Data persists in `./.data/relay`.
 | `npm run build` / `npm start` | Production build and serve. |
 | `npm run lint` | ESLint (Next flat config). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites, handoffs). |
-| `npm run test:e2e` | Build, then run the Playwright smoke, invite, and handoff journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites, handoffs, item lifecycle). |
+| `npm run test:e2e` | Build, then run the Playwright smoke, invite, handoff, and item-lifecycle journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
 | `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
 | `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-## How it works (Days 1–3)
+## How it works (Days 1–4)
 
 1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
 2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
@@ -98,7 +99,20 @@ no Postgres install needed. Data persists in `./.data/relay`.
    `handoff.created`, `handoff.completed`, and `item.carried_forward`. A partial
    unique index allows only one active handoff per workspace; a losing
    concurrent create returns a friendly conflict message.
-8. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
+8. **Item lifecycle** (`/app/[slug]/handoffs/[id]`) shows items grouped by
+   status with receipts (“Maya Chen acknowledged at …”), a carried-from link to
+   the originating handoff, and only the actions valid for the current state:
+   `open` → Acknowledge or Resolve, `acknowledged` → Resolve, `resolved` →
+   Reopen. Every transition is re-validated server-side inside one transaction
+   (handoff then item locked `FOR UPDATE`, status guard in the `UPDATE`)
+   and appends an activity record: invalid transitions, completed handoffs,
+   non-members, and cross-workspace ids write nothing and return friendly
+   errors. Reopen clears both receipts for a clean open item. The active
+   handoff also has an inline add-item form that creates an `open` item
+   (validated by the same Zod schema, owner must be a workspace member) and logs
+   `item.created`; completed handoffs stay read-only with no action buttons or
+   add form.
+9. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
    their validated `next` destination.
 
 ## Project structure
@@ -111,7 +125,7 @@ src/app/                 routes: landing, (auth), onboarding, invite/[token], ap
 src/components/          brand, ui, auth, onboarding, team, handoffs, app shell + nav, marketing
 src/db/                  lazy database singleton + Drizzle schema
 src/lib/                 auth, session, validation, next-path, slug, activity, form state, utils
-src/server/              workspace + invite + handoff services, tenant gate, request origin
+src/server/              workspace, invite, handoff, and handoff-item services, tenant gate, request origin
 ```
 
 ## Deploying

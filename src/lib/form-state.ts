@@ -53,3 +53,18 @@ export type HandoffFormState = {
 };
 
 export const initialHandoffFormState: HandoffFormState = { status: "idle" };
+
+export type ItemActionState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+};
+
+export const initialItemActionState: ItemActionState = { status: "idle" };
+
+export type AddItemFormState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+  fieldErrors?: Record<string, string>;
+};
+
+export const initialAddItemFormState: AddItemFormState = { status: "idle" };

@@ -4,6 +4,7 @@ export const ACTIVITY_ACTIONS = {
   memberJoined: "member.joined",
   handoffCreated: "handoff.created",
   handoffCompleted: "handoff.completed",
+  itemCreated: "item.created",
   itemAcknowledged: "item.acknowledged",
   itemResolved: "item.resolved",
   itemReopened: "item.reopened",

@@ -116,6 +116,11 @@ export const handoffItemInputSchema = z.object({
   dueAt: optionalDueAt,
 });
 
+/** Raw shape accepted when adding a single item (before transforms). */
+export type HandoffItemPayload = z.input<typeof handoffItemInputSchema>;
+/** Parsed, normalized single-item input (Date dueAt, trimmed optionals). */
+export type HandoffItemData = z.output<typeof handoffItemInputSchema>;
+
 export const createHandoffSchema = z.object({
   title: z
     .string({ error: "Give this handoff a title." })

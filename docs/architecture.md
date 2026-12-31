@@ -30,7 +30,7 @@ relay/
 ├─ src/
 │  ├─ app/
 │  │  ├─ (auth)/                sign-in / sign-up pages + split-screen layout
-│  │  ├─ actions/               "use server" auth, workspace, invite, handoff actions
+│  │  ├─ actions/               "use server" auth, workspace, invite, handoff, and item actions
 │  │  ├─ api/auth/[...all]/     Better Auth route handler
 │  │  ├─ app/[slug]/            authenticated workspace area
 │  │  │  ├─ page.tsx            overview (active handoff or empty state)
@@ -44,8 +44,8 @@ relay/
 │  │  └─ schema/                auth.ts (Better Auth), relay.ts (domain)
 │  ├─ lib/                      auth config, session helpers, validation, slug,
 │  │                            activity action names, form state, utils
-│  └─ server/                   workspaces.ts, invites.ts, handoffs.ts (domain services),
-│                               workspace-context.ts (tenant gate)
+│  └─ server/                   workspaces.ts, invites.ts, handoffs.ts, handoff-items.ts
+│                               (domain services), workspace-context.ts (tenant gate)
 ├─ .github/workflows/ci.yml     lint → typecheck → test → build
 └─ vitest.config.mts, playwright.config.ts
 ```
@@ -110,6 +110,15 @@ Actions return a typed `{ status, message?, fieldErrors?, values? }` state for
 success. Expected auth failures (bad credentials, duplicate email, rate limit)
 are mapped from `APIError` to friendly messages; unexpected errors are logged
 and produce a generic message.
+- `src/app/actions/handoff-items.ts` — item transitions and add-item.
+  `transitionItemAction` accepts `acknowledge | resolve | reopen`, checks that
+  the item belongs to the handoff named in the URL inside the caller's
+  workspace (so an item id from another handoff or tenant is rejected before
+  any mutation), then calls the service. `addItemAction` validates the single
+  item with `handoffItemInputSchema`, maps `ownerId` errors back to the field,
+  and rejects non-active handoffs. Both revalidate the workspace overview,
+  handoffs index, and detail page on success and on expected domain errors so a
+  stale page snaps back to the true state beside the message.
 
 ### Workspace creation transaction
 
@@ -199,7 +208,50 @@ COMMIT
 - Read helpers: `getActiveHandoff`, `listHandoffs` (active first, then
   `sequence` desc; counts via one grouped `count(*)` query), and
   `getHandoffDetail(workspaceId, id)` (UUID-regex guard, workspace-scoped,
-  returns `null` for malformed/unknown ids so the page can `notFound()`).
+  returns `null` for malformed/unknown ids so the page can `notFound()`). The
+  detail query also joins the acknowledger/resolver users for receipt names and
+  self-joins `handoff_item` → `handoff` through `carried_from_item_id` to expose
+  `carriedFrom: { handoffId, sequence, title }` for the origin link.
+
+### Item state machine (`src/server/handoff-items.ts`)
+
+```
+open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
+  │                                                │
+  └────────────────resolve────────────────▶ resolved
+                                                   │
+                              reopen ◀─────────────┘   (back to open)
+```
+
+- `acknowledgeItem(userId, itemId)`: only `open → acknowledged`; sets
+  `acknowledged_by_id` / `acknowledged_at`; logs `item.acknowledged`.
+  Acknowledging an already acknowledged item returns
+  `HandoffItemError("invalid_transition", "This item is already acknowledged.")`
+  and writes nothing.
+- `resolveItem(userId, itemId)`: `open | acknowledged → resolved`; sets
+  `resolved_by_id` / `resolved_at` (preserving any acknowledgement receipt);
+  logs `item.resolved`.
+- `reopenItem(userId, itemId)`: only `resolved → open`; clears both receipt
+  pairs so the item is a clean open item again; logs `item.reopened` (the
+  append-only activity log keeps history).
+- `addItem(userId, handoffId, input)`: validates with the shared
+  `handoffItemInputSchema`; only the workspace's **active** handoff accepts new
+  items; the owner must be a member of that workspace (or omitted); new items
+  are `open`, created by the caller, ordered after existing items with explicit
+  `created_at` offsets, and log `item.created`.
+- Every transition runs in one transaction in a fixed lock order — handoff
+  `FOR UPDATE`, then item `FOR UPDATE` — the same order `createHandoff` and
+  `addItem` use, so a transition can never race a supersession into a
+  half-carried item. The `UPDATE` repeats the allowed-status predicate as a
+  second line of defence. A completed handoff rejects all item changes with
+  `handoff_not_active`; non-members get `not_member`; malformed or missing ids
+  get `not_found`. Errors roll back, leaving the item and activity log
+  untouched.
+- Detail UI (`src/app/app/[slug]/handoffs/[id]/page.tsx`,
+  `src/components/handoffs/item-actions.tsx`, `add-item-form.tsx`) groups items
+  by status, renders receipts and the carried-from link, and offers only the
+  actions valid for each state via server actions with pending and inline error
+  states. Completed handoffs render no action buttons and no add-item form.
 
 ### Database access
 
@@ -273,7 +325,17 @@ COMMIT
   `resolved` behind (with activity records and the carried-from chain),
   no-carry when every item is resolved, A → B → C chaining, the partial unique
   index backstop + mapped conflict error, and query helpers (active-first list
-  order, grouped counts, tenant scoping, malformed/unknown ids).
+  order, grouped counts, tenant scoping, malformed/unknown ids); item lifecycle
+  tests cover the full transition matrix (every status × action, receipts,
+  cleared fields, activity metadata), invalid transitions and completed
+  handoffs writing nothing, non-member/cross-workspace/malformed/unknown ids,
+  add-item owner validation and active-only rule, ordering, and detail receipts
+  plus carried-from origin links.
+- **E2E item lifecycle:** `e2e/handoff-items.spec.ts` walks
+  acknowledge → resolve → reopen → resolve-from-open with receipts, counters,
+  and per-state buttons (invalid actions absent at every step), checks the
+  overview counters, adds an item mid-shift with inline validation, and
+  verifies carried-from links and read-only completed handoffs.
 - **E2E (Playwright):** smoke covers sign-up → onboarding → create workspace →
   dashboard → sign out → sign in → wrong password → signed-in redirects, plus
   non-member workspace 404 and duplicate email; invites cover a two-user
@@ -303,9 +365,14 @@ COMMIT
 - **Sidebar items for Activity / Settings are visibly locked** ("Soon") so the
   UI does not pretend to ship features that do not exist yet. Overview, Team,
   and Handoffs are real links with path-based active state.
-- **Handoff detail is read-only on Day 3.** Acknowledge/resolve controls and
-  the receipt states arrive on Day 4; until then completed handoffs are clearly
-  marked read-only and active ones show item status without action buttons.
+- **Completed handoffs are read-only history.** Supersession carries unresolved
+  items forward and leaves resolved ones behind; no item transition or add-item
+  call is accepted on a completed handoff, and the detail page hides those
+  controls. Reopen is deliberately limited to resolved items of the active
+  handoff so history stays immutable.
+- **Reopen clears both receipts.** A reopened item returns to a clean `open`
+  state; the earlier acknowledgement/resolution remain in the append-only
+  activity log rather than lingering on the live item.
 - **One form row per item up to 50.** The whole handoff is created in a single
   action so there is no half-written handoff if the browser closes mid-form.
 - **Invite tokens are shown once.** Only the SHA-256 hash is stored, so the

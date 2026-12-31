@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, type Database } from "@/db";
 import { activityLog, handoff, handoffItem, membership, user } from "@/db/schema";
 import { ACTIVITY_ACTIONS } from "@/lib/activity";
@@ -49,9 +50,17 @@ export type HandoffDetailItem = {
   ownerName: string | null;
   dueAt: Date | null;
   carriedFromItemId: string | null;
+  /** Where a carried copy came from, for the origin link. */
+  carriedFrom: {
+    handoffId: string;
+    sequence: number;
+    title: string;
+  } | null;
   createdAt: Date;
   acknowledgedAt: Date | null;
+  acknowledgedByName: string | null;
   resolvedAt: Date | null;
+  resolvedByName: string | null;
 };
 
 export type HandoffDetail = HandoffSummary & {
@@ -580,6 +589,11 @@ export async function getHandoffDetail(
 
   if (!row) return null;
 
+  const acknowledger = alias(user, "item_acknowledger");
+  const resolver = alias(user, "item_resolver");
+  const sourceItem = alias(handoffItem, "source_item");
+  const sourceHandoff = alias(handoff, "source_handoff");
+
   const itemRows = await db
     .select({
       id: handoffItem.id,
@@ -593,10 +607,19 @@ export async function getHandoffDetail(
       carriedFromItemId: handoffItem.carriedFromItemId,
       createdAt: handoffItem.createdAt,
       acknowledgedAt: handoffItem.acknowledgedAt,
+      acknowledgedByName: acknowledger.name,
       resolvedAt: handoffItem.resolvedAt,
+      resolvedByName: resolver.name,
+      sourceHandoffId: sourceHandoff.id,
+      sourceHandoffSequence: sourceHandoff.sequence,
+      sourceHandoffTitle: sourceHandoff.shiftLabel,
     })
     .from(handoffItem)
     .leftJoin(user, eq(handoffItem.ownerId, user.id))
+    .leftJoin(acknowledger, eq(handoffItem.acknowledgedById, acknowledger.id))
+    .leftJoin(resolver, eq(handoffItem.resolvedById, resolver.id))
+    .leftJoin(sourceItem, eq(handoffItem.carriedFromItemId, sourceItem.id))
+    .leftJoin(sourceHandoff, eq(sourceItem.handoffId, sourceHandoff.id))
     .where(
       and(
         eq(handoffItem.workspaceId, workspaceId),
@@ -608,6 +631,25 @@ export async function getHandoffDetail(
   const counts = emptyCounts();
   for (const item of itemRows) addToCounts(counts, item.status);
 
+  const items: HandoffDetailItem[] = itemRows.map(
+    ({
+      sourceHandoffId,
+      sourceHandoffSequence,
+      sourceHandoffTitle,
+      ...item
+    }) => ({
+      ...item,
+      carriedFrom:
+        sourceHandoffId && sourceHandoffSequence !== null && sourceHandoffTitle
+          ? {
+              handoffId: sourceHandoffId,
+              sequence: sourceHandoffSequence,
+              title: sourceHandoffTitle,
+            }
+          : null,
+    }),
+  );
+
   return {
     id: row.id,
     sequence: row.sequence,
@@ -618,6 +660,6 @@ export async function getHandoffDetail(
     completedAt: row.completedAt,
     createdByName: row.createdByName,
     counts,
-    items: itemRows,
+    items,
   };
 }
