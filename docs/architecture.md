@@ -30,18 +30,21 @@ relay/
 ├─ src/
 │  ├─ app/
 │  │  ├─ (auth)/                sign-in / sign-up pages + split-screen layout
-│  │  ├─ actions/               "use server" auth + workspace actions
+│  │  ├─ actions/               "use server" auth, workspace, invite, handoff actions
 │  │  ├─ api/auth/[...all]/     Better Auth route handler
 │  │  ├─ app/[slug]/            authenticated workspace area
+│  │  │  ├─ page.tsx            overview (active handoff or empty state)
+│  │  │  ├─ team/               members + invite links
+│  │  │  └─ handoffs/           index, new, [id] detail
 │  │  ├─ onboarding/            first-run workspace creation
 │  │  ├─ layout.tsx, page.tsx   fonts, metadata, marketing landing page
-│  ├─ components/               brand, ui, auth, onboarding, app shell, marketing
+│  ├─ components/               brand, ui, auth, onboarding, team, handoffs, app shell, marketing
 │  ├─ db/
 │  │  ├─ index.ts               lazy DB singleton (PGlite or Neon Pool)
 │  │  └─ schema/                auth.ts (Better Auth), relay.ts (domain)
 │  ├─ lib/                      auth config, session helpers, validation, slug,
 │  │                            activity action names, form state, utils
-│  └─ server/                   workspaces.ts (domain services),
+│  └─ server/                   workspaces.ts, invites.ts, handoffs.ts (domain services),
 │                               workspace-context.ts (tenant gate)
 ├─ .github/workflows/ci.yml     lint → typecheck → test → build
 └─ vitest.config.mts, playwright.config.ts
@@ -86,6 +89,12 @@ filter by the workspace resolved from membership.
 - `src/app/actions/workspace.ts` — create workspace.
 - `src/app/actions/invites.ts` — create invite (owner-only, returns the link
   once for the copy panel) and accept invite.
+- `src/app/actions/handoffs.ts` — create handoff. The client form serializes
+  its repeatable item rows as JSON in a hidden `items` field; the action parses
+  it, validates with `createHandoffSchema`, maps nested errors through
+  `collectPathFieldErrors` (`items.<i>.<field>`), re-checks workspace
+  membership, calls the service, revalidates the overview + handoffs index,
+  and redirects to the new detail page outside the `try`.
 
 `/sign-in` and `/sign-up` call `redirectIfSignedIn()` (`src/server/redirects.ts`)
 so an authenticated visitor goes straight to a validated relative `next`
@@ -146,6 +155,52 @@ The row lock serializes concurrent accepts of the same token. Because the role
 always comes from the invitation row, ownership in workspace A never carries
 into workspace B.
 
+### Handoff supersession + carry-forward (`src/server/handoffs.ts`)
+
+`createHandoff(userId, workspaceId, { title, summary?, items[] })` runs in one
+interactive transaction (Neon Pool or PGlite — both support `FOR UPDATE`):
+
+```
+BEGIN
+  SELECT membership ...                       -- reject non-members (not_member)
+  SELECT user ids FROM membership ...         -- every ownerId must belong to
+                                              -- this workspace (invalid_owner)
+  SELECT active handoff ... FOR UPDATE        -- serializes concurrent creates
+  SELECT outgoing open/acknowledged items
+    ORDER BY created_at, id
+  SELECT coalesce(max(sequence), 0) + 1       -- sequence per workspace
+  UPDATE outgoing handoff SET status = 'completed',
+    completed_by_id, completed_at             -- must happen BEFORE the insert:
+                                              -- the partial unique index allows
+                                              -- only one active row at any instant
+  INSERT handoff (active, shift_label = title, summary)
+  FOR each outgoing unresolved item:
+    UPDATE item SET status = 'carried_forward'  -- guarded by status IN (...)
+    INSERT new item (open, carried_from_item_id = old id,
+      same title/details/priority/owner/due; ack/resolve fields cleared)
+    INSERT activity_log (item.carried_forward, metadata = from/to ids)
+  INSERT activity_log (handoff.completed, metadata = supersededBy, carriedCount)
+  INSERT activity_log (handoff.created, metadata = sequence, itemCount,
+    carriedItemCount, supersededHandoffId)
+COMMIT
+```
+
+- `resolved` items are never touched; the old `open`/`acknowledged` rows stay
+  as `carried_forward` so the completed handoff is an honest record of what was
+  passed on. The new copies are fresh `open` items, so acknowledgement never
+  transfers across shifts.
+- The partial unique index `handoff_one_active_per_workspace` is the backstop.
+  Unique violations (`23505`, found by walking Drizzle's error `cause` chain)
+  are mapped to `HandoffError("conflict", "Another handoff was just created…")`;
+  other database failures propagate unchanged.
+- Carried copies get explicit `created_at` timestamps (`base − 1000 + index`)
+  ahead of newly authored items (`base + index`) so display order is carried
+  items in their original order, then new items in form order.
+- Read helpers: `getActiveHandoff`, `listHandoffs` (active first, then
+  `sequence` desc; counts via one grouped `count(*)` query), and
+  `getHandoffDetail(workspaceId, id)` (UUID-regex guard, workspace-scoped,
+  returns `null` for malformed/unknown ids so the page can `notFound()`).
+
 ### Database access
 
 `src/db/index.ts` exposes a lazy `getDb()` singleton:
@@ -203,7 +258,8 @@ into workspace B.
 ## Testing strategy
 
 - **Unit (Vitest):** Zod schemas (email normalization, password policy,
-  confirm mismatch, workspace name rules, invite role), slug generation, and
+  confirm mismatch, workspace name rules, invite role, handoff title/items/
+  priority/due-date and nested error paths), slug generation, and
   `sanitizeNextPath` / `authHref` open-redirect guards.
 - **Integration (Vitest + in-memory PGlite):** runs real migrations from
   `drizzle/`, then exercises workspace creation (membership + activity +
@@ -211,13 +267,23 @@ into workspace B.
   invites cover owner-only creation, hash-only storage (raw token absent from
   rows and metadata), 7-day expiry, accept success, reuse, expiry,
   already-member, unknown token, role isolation across workspaces, member and
-  pending-invite listings.
+  pending-invite listings; handoffs cover first-handoff creation and trimming,
+  non-member + cross-workspace owner rejection with no partial writes,
+  supersession carrying `open` + `acknowledged` items forward while leaving
+  `resolved` behind (with activity records and the carried-from chain),
+  no-carry when every item is resolved, A → B → C chaining, the partial unique
+  index backstop + mapped conflict error, and query helpers (active-first list
+  order, grouped counts, tenant scoping, malformed/unknown ids).
 - **E2E (Playwright):** smoke covers sign-up → onboarding → create workspace →
   dashboard → sign out → sign in → wrong password → signed-in redirects, plus
   non-member workspace 404 and duplicate email; invites cover a two-user
   journey (owner creates link → invitee signs up via `?next=` → accepts →
   becomes a member; reuse and already-member states; non-owner has no invite
-  form; off-site `next` ignored; mobile Team nav active state). Runs
+  form; off-site `next` ignored; mobile Team + Handoffs nav active states);
+  handoffs cover validation, creating a two-item handoff (priority, owner,
+  due), detail counts, the overview active card replacing the empty state and
+  advancing setup progress, a second handoff superseding the first with
+  carried items and index/detail state, and 404 for unknown/malformed ids. Runs
   a production build on port 3100 with an isolated `PGLITE_DATA_DIR`
   (`.data/e2e`) and `RELAY_E2E=1` (disables Better Auth's 3-per-10s limit for
   the test run only). `PLAYWRIGHT_CHANNEL=chrome` reuses an installed browser
@@ -234,9 +300,14 @@ into workspace B.
 - **No route-level middleware.** Server layout + per-action session checks are
   simpler to reason about and impossible to bypass via client navigation.
 - **Non-member → 404** instead of 403 to avoid leaking existence of slugs.
-- **Sidebar items for Handoffs / Activity / Settings are visibly locked**
-  ("Soon") so the UI does not pretend to ship features that do not exist yet.
-  Overview and Team are real links with path-based active state.
+- **Sidebar items for Activity / Settings are visibly locked** ("Soon") so the
+  UI does not pretend to ship features that do not exist yet. Overview, Team,
+  and Handoffs are real links with path-based active state.
+- **Handoff detail is read-only on Day 3.** Acknowledge/resolve controls and
+  the receipt states arrive on Day 4; until then completed handoffs are clearly
+  marked read-only and active ones show item status without action buttons.
+- **One form row per item up to 50.** The whole handoff is created in a single
+  action so there is no half-written handoff if the browser closes mid-form.
 - **Invite tokens are shown once.** Only the SHA-256 hash is stored, so the
   Team page lists pending invites by role and expiry without being able to
   recover the link. A lost link means creating a new invite.

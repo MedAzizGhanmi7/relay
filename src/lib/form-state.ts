@@ -41,3 +41,15 @@ export type AcceptInviteState = {
 };
 
 export const initialAcceptInviteState: AcceptInviteState = { status: "idle" };
+
+export type HandoffFormState = {
+  status: "idle" | "error";
+  message?: string;
+  /**
+   * Keyed by field path: "title", "summary", "items", or
+   * "items.<index>.<field>" for repeatable item rows.
+   */
+  fieldErrors?: Record<string, string>;
+};
+
+export const initialHandoffFormState: HandoffFormState = { status: "idle" };

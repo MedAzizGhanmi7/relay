@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   collectFieldErrors,
+  collectPathFieldErrors,
+  createHandoffSchema,
   createWorkspaceSchema,
   signInSchema,
   signUpSchema,
@@ -100,5 +102,107 @@ describe("createWorkspaceSchema", () => {
     expect(
       createWorkspaceSchema.safeParse({ name: "a".repeat(61) }).success,
     ).toBe(false);
+  });
+});
+
+describe("createHandoffSchema", () => {
+  it("requires a title and at least one item", () => {
+    const missingTitle = createHandoffSchema.safeParse({
+      title: " ",
+      items: [{ title: "Fridge reading 9°C" }],
+    });
+    expect(missingTitle.success).toBe(false);
+    if (!missingTitle.success) {
+      expect(collectPathFieldErrors(missingTitle.error)).toEqual({
+        title: "Give this handoff a title.",
+      });
+    }
+
+    const noItems = createHandoffSchema.safeParse({
+      title: "Evening → Morning",
+      summary: "",
+      items: [],
+    });
+    expect(noItems.success).toBe(false);
+    if (!noItems.success) {
+      expect(collectPathFieldErrors(noItems.error).items).toBe(
+        "Add at least one item.",
+      );
+    }
+  });
+
+  it("trims fields, applies defaults, converts due dates, and drops empty optionals", () => {
+    const result = createHandoffSchema.safeParse({
+      title: "  Evening → Morning  ",
+      summary: "  Busy night  ",
+      items: [
+        {
+          title: "  Fridge reading 9°C  ",
+          details: "   ",
+          priority: "urgent",
+          ownerId: " user-1 ",
+          dueAt: "2026-12-31T22:00:00.000Z",
+        },
+        {
+          title: "Delivery short two trays",
+          details: "  Ask the supplier  ",
+          ownerId: "",
+          dueAt: "",
+        },
+      ],
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.title).toBe("Evening → Morning");
+      expect(result.data.summary).toBe("Busy night");
+
+      const [first, second] = result.data.items;
+      expect(first).toMatchObject({
+        title: "Fridge reading 9°C",
+        details: undefined,
+        priority: "urgent",
+        ownerId: "user-1",
+      });
+      expect(first?.dueAt?.toISOString()).toBe("2026-12-31T22:00:00.000Z");
+
+      expect(second).toMatchObject({
+        title: "Delivery short two trays",
+        details: "Ask the supplier",
+        priority: "medium",
+        ownerId: undefined,
+        dueAt: undefined,
+      });
+    }
+  });
+
+  it("accepts an already-parsed Date for dueAt", () => {
+    const dueAt = new Date("2027-01-02T09:30:00.000Z");
+    const result = createHandoffSchema.safeParse({
+      title: "Evening → Morning",
+      items: [{ title: "Incubator check", dueAt }],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.items[0]?.dueAt?.toISOString()).toBe(
+        dueAt.toISOString(),
+      );
+    }
+  });
+
+  it("collects nested item errors by full path", () => {
+    const result = createHandoffSchema.safeParse({
+      title: "Evening → Morning",
+      items: [{ title: "", priority: "extreme", dueAt: "not-a-date" }],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const errors = collectPathFieldErrors(result.error);
+      expect(errors["items.0.title"]).toBe(
+        "Item title must be at least 2 characters.",
+      );
+      expect(errors["items.0.priority"]).toBe("Choose a valid priority.");
+      expect(errors["items.0.dueAt"]).toBe("Choose a valid due date.");
+    }
   });
 });

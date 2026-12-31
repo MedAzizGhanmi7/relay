@@ -65,6 +65,76 @@ export const createInviteSchema = z.object({
 
 export type CreateInviteInput = z.infer<typeof createInviteSchema>;
 
+export const itemPrioritySchema = z.enum(
+  ["low", "medium", "high", "urgent"],
+  { error: "Choose a valid priority." },
+);
+
+export type ItemPriority = z.infer<typeof itemPrioritySchema>;
+
+const optionalTrimmedString = (max: number, message: string) =>
+  z
+    .preprocess(
+      (value) =>
+        typeof value === "string" ? value.trim() : (value ?? undefined),
+      z.string().max(max, message).optional(),
+    )
+    .transform((value) => (value ? value : undefined));
+
+const optionalOwnerId = z
+  .preprocess(
+    (value) => (typeof value === "string" ? value.trim() : (value ?? undefined)),
+    z.string().max(128, "Choose a valid owner.").optional(),
+  )
+  .transform((value) => (value ? value : undefined));
+
+// Accepts an ISO timestamp (from the browser, converted from the user's local
+// datetime-local value) or an already-parsed Date so the schema is idempotent.
+const optionalDueAt = z
+  .union([
+    z.literal(""),
+    z.iso.datetime({ offset: true, error: "Choose a valid due date." }),
+    z.date(),
+    z.undefined(),
+    z.null(),
+  ])
+  .transform((value) => {
+    if (!value) return undefined;
+    return value instanceof Date ? value : new Date(value);
+  })
+  .optional();
+
+export const handoffItemInputSchema = z.object({
+  title: z
+    .string({ error: "Add a title for every item." })
+    .trim()
+    .min(2, "Item title must be at least 2 characters.")
+    .max(140, "Keep item titles under 140 characters."),
+  details: optionalTrimmedString(1000, "Keep item details under 1000 characters."),
+  priority: itemPrioritySchema.default("medium"),
+  ownerId: optionalOwnerId,
+  dueAt: optionalDueAt,
+});
+
+export const createHandoffSchema = z.object({
+  title: z
+    .string({ error: "Give this handoff a title." })
+    .trim()
+    .min(2, "Give this handoff a title.")
+    .max(80, "Keep the title under 80 characters."),
+  summary: optionalTrimmedString(500, "Keep the summary under 500 characters."),
+  items: z
+    .array(handoffItemInputSchema, { error: "Add at least one item." })
+    .min(1, "Add at least one item.")
+    .max(50, "Keep it to 50 items or fewer."),
+});
+
+/** Raw shape accepted by createHandoffSchema (before transforms). */
+export type CreateHandoffPayload = z.input<typeof createHandoffSchema>;
+/** Parsed, normalized handoff input (Date dueAt, trimmed optional fields). */
+export type CreateHandoffInput = z.output<typeof createHandoffSchema>;
+export type HandoffItemInput = CreateHandoffInput["items"][number];
+
 /** Flatten Zod issues into the first error per top-level field. */
 export function collectFieldErrors(error: z.ZodError): Record<string, string> {
   const fieldErrors: Record<string, string> = {};
@@ -72,6 +142,25 @@ export function collectFieldErrors(error: z.ZodError): Record<string, string> {
   for (const issue of error.issues) {
     const key = issue.path[0];
     if (typeof key === "string" && !fieldErrors[key]) {
+      fieldErrors[key] = issue.message;
+    }
+  }
+
+  return fieldErrors;
+}
+
+/**
+ * Flatten Zod issues into the first error per full path, e.g. "items.0.title"
+ * for nested repeatable rows. Array-level issues use the array field name.
+ */
+export function collectPathFieldErrors(
+  error: z.ZodError,
+): Record<string, string> {
+  const fieldErrors: Record<string, string> = {};
+
+  for (const issue of error.issues) {
+    const key = issue.path.map(String).join(".");
+    if (key && !fieldErrors[key]) {
       fieldErrors[key] = issue.message;
     }
   }

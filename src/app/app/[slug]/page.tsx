@@ -3,8 +3,10 @@ import {
   ArrowRight,
   Check,
   Circle,
+  ClipboardList,
   Inbox,
   PenLine,
+  Plus,
   RotateCw,
   ShieldCheck,
   Users,
@@ -12,6 +14,7 @@ import {
 import { ButtonLink } from "@/components/ui/button";
 import { eyebrowClasses } from "@/components/ui/styles";
 import { cn, formatDate, getFirstName } from "@/lib/utils";
+import { getActiveHandoff } from "@/server/handoffs";
 import { getWorkspaceContext } from "@/server/workspace-context";
 import { getWorkspaceMemberCount } from "@/server/workspaces";
 
@@ -47,7 +50,10 @@ export default async function WorkspaceOverviewPage({
 }) {
   const { slug } = await params;
   const context = await getWorkspaceContext(slug);
-  const memberCount = await getWorkspaceMemberCount(context.workspace.id);
+  const [memberCount, activeHandoff] = await Promise.all([
+    getWorkspaceMemberCount(context.workspace.id),
+    getActiveHandoff(context.workspace.id),
+  ]);
 
   const firstName = getFirstName(context.user.name);
   const roleLabel = context.role === "owner" ? "Owner" : "Member";
@@ -55,6 +61,10 @@ export default async function WorkspaceOverviewPage({
   const createdLabel = formatDate(context.workspace.createdAt);
 
   const hasTeam = memberCount > 1;
+  const hasHandoff = activeHandoff !== null;
+  const unresolvedCount = activeHandoff
+    ? activeHandoff.counts.open + activeHandoff.counts.acknowledged
+    : 0;
 
   const setupSteps = [
     {
@@ -76,8 +86,10 @@ export default async function WorkspaceOverviewPage({
     },
     {
       title: "Run your first handoff",
-      description: "Write open items and watch the receipts come in.",
-      state: "later",
+      description: activeHandoff
+        ? `#${activeHandoff.sequence} ${activeHandoff.title} is active with ${unresolvedCount} unresolved ${unresolvedCount === 1 ? "item" : "items"}.`
+        : "Write open items and watch the receipts come in.",
+      state: hasHandoff ? "done" : "next",
     },
   ] as const;
   const completedSteps = setupSteps.filter(
@@ -103,12 +115,22 @@ export default async function WorkspaceOverviewPage({
           </p>
         </div>
 
-        <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-paper-raised px-3.5 py-2 text-xs font-semibold text-ink-soft shadow-[2px_2px_0_0_rgba(22,33,27,0.08)]">
-          <span
-            className="animate-soft-pulse size-2 rounded-full bg-signal"
-            aria-hidden="true"
-          />
-          Workspace live
+        <div className="flex flex-wrap items-center gap-3">
+          <ButtonLink
+            href={`/app/${context.workspace.slug}/handoffs/new`}
+            size="md"
+            className="shrink-0"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New handoff
+          </ButtonLink>
+          <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-paper-raised px-3.5 py-2 text-xs font-semibold text-ink-soft shadow-[2px_2px_0_0_rgba(22,33,27,0.08)]">
+            <span
+              className="animate-soft-pulse size-2 rounded-full bg-signal"
+              aria-hidden="true"
+            />
+            Workspace live
+          </div>
         </div>
       </header>
 
@@ -128,59 +150,154 @@ export default async function WorkspaceOverviewPage({
               </span>
             </div>
             <span className="rounded-full border border-line bg-paper px-3 py-1 font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-soft uppercase">
-              None yet
+              {activeHandoff
+                ? `#${activeHandoff.sequence} · ${activeHandoff.counts.total} ${activeHandoff.counts.total === 1 ? "item" : "items"}`
+                : "None yet"}
             </span>
           </div>
 
           <div className="px-5 py-7 sm:px-7 sm:py-9">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-              <div className="max-w-lg">
-                <h2
-                  id="active-handoff-heading"
-                  className="font-display text-[2rem] leading-[1.02] font-bold tracking-[-0.04em] text-balance sm:text-[2.35rem]"
-                >
-                  Your handoff board is clear.
-                </h2>
-                <p className="mt-3 text-[0.97rem] leading-relaxed text-ink-soft">
-                  No active handoff yet. Once your crew writes one, every open
-                  item will appear here with an owner, priority, and a receipt.
-                </p>
-              </div>
-              <span
-                className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-ink/10 bg-lime-soft text-forest"
-                aria-hidden="true"
-              >
-                <Inbox className="size-6" />
-              </span>
-            </div>
-
-            <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-3">
-              {handoffSteps.map((step) => {
-                const Icon = step.icon;
-                return (
-                  <div
-                    key={step.number}
-                    className="rounded-2xl border border-line bg-paper p-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[0.62rem] font-semibold tracking-[0.16em] text-ink-muted">
-                        {step.number}
-                      </span>
-                      <Icon
-                        className="size-4 text-signal-deep"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <p className="mt-4 text-sm leading-tight font-bold">
-                      {step.title}
+            {activeHandoff ? (
+              <>
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="max-w-xl">
+                    <p className="font-mono text-[0.62rem] font-semibold tracking-[0.14em] text-ink-muted uppercase">
+                      Handoff #{activeHandoff.sequence} · Started{" "}
+                      {formatDate(activeHandoff.createdAt)}
                     </p>
-                    <p className="mt-1.5 text-[0.82rem] leading-relaxed text-ink-soft">
-                      {step.description}
+                    <h2
+                      id="active-handoff-heading"
+                      className="mt-2 font-display text-[2rem] leading-[1.02] font-bold tracking-[-0.04em] break-words text-balance sm:text-[2.35rem]"
+                    >
+                      {activeHandoff.title}
+                    </h2>
+                    <p className="mt-3 text-[0.97rem] leading-relaxed text-ink-soft">
+                      {activeHandoff.summary ??
+                        "No summary was added for this handoff."}
                     </p>
                   </div>
-                );
-              })}
-            </div>
+                  <span
+                    className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-ink/10 bg-lime-soft text-forest"
+                    aria-hidden="true"
+                  >
+                    <ClipboardList className="size-6" />
+                  </span>
+                </div>
+
+                <dl
+                  className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3"
+                  aria-label="Active handoff item counts"
+                >
+                  {[
+                    {
+                      short: "Open",
+                      value: activeHandoff.counts.open,
+                    },
+                    {
+                      short: "Acknowledged",
+                      value: activeHandoff.counts.acknowledged,
+                    },
+                    {
+                      short: "Resolved",
+                      value: activeHandoff.counts.resolved,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.short}
+                      role="group"
+                      aria-label={`${item.short}: ${item.value}`}
+                      className="rounded-2xl border border-line bg-paper p-4"
+                    >
+                      <dt className="font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
+                        {item.short}
+                      </dt>
+                      <dd className="mt-1.5 font-display text-3xl leading-none font-bold">
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <ButtonLink
+                    href={`/app/${context.workspace.slug}/handoffs/${activeHandoff.id}`}
+                    variant="dark"
+                    size="lg"
+                  >
+                    Open handoff
+                    <ArrowRight className="size-4" aria-hidden="true" />
+                  </ButtonLink>
+                  <ButtonLink
+                    href={`/app/${context.workspace.slug}/handoffs/new`}
+                    variant="outline"
+                    size="lg"
+                  >
+                    Start next handoff
+                  </ButtonLink>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="max-w-lg">
+                    <h2
+                      id="active-handoff-heading"
+                      className="font-display text-[2rem] leading-[1.02] font-bold tracking-[-0.04em] text-balance sm:text-[2.35rem]"
+                    >
+                      Your handoff board is clear.
+                    </h2>
+                    <p className="mt-3 text-[0.97rem] leading-relaxed text-ink-soft">
+                      No active handoff yet. Once your crew writes one, every
+                      open item will appear here with an owner, priority, and a
+                      receipt.
+                    </p>
+                    <ButtonLink
+                      href={`/app/${context.workspace.slug}/handoffs/new`}
+                      variant="dark"
+                      size="md"
+                      className="mt-5"
+                    >
+                      Write the first handoff
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </ButtonLink>
+                  </div>
+                  <span
+                    className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-ink/10 bg-lime-soft text-forest"
+                    aria-hidden="true"
+                  >
+                    <Inbox className="size-6" />
+                  </span>
+                </div>
+
+                <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-3">
+                  {handoffSteps.map((step) => {
+                    const Icon = step.icon;
+                    return (
+                      <div
+                        key={step.number}
+                        className="rounded-2xl border border-line bg-paper p-4"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-[0.62rem] font-semibold tracking-[0.16em] text-ink-muted">
+                            {step.number}
+                          </span>
+                          <Icon
+                            className="size-4 text-signal-deep"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        <p className="mt-4 text-sm leading-tight font-bold">
+                          {step.title}
+                        </p>
+                        <p className="mt-1.5 text-[0.82rem] leading-relaxed text-ink-soft">
+                          {step.description}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-dashed border-line-strong bg-paper p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
@@ -199,7 +316,7 @@ export default async function WorkspaceOverviewPage({
                   <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">
                     {hasTeam
                       ? "Invite links and member roles are ready whenever someone new joins."
-                      : "Create a single-use invite link on the Team page. Handoff creation unlocks next."}
+                      : "Create a single-use invite link on the Team page so the incoming shift can sign in too."}
                   </p>
                 </div>
               </div>
@@ -282,11 +399,6 @@ export default async function WorkspaceOverviewPage({
                         {step.state === "next" ? (
                           <span className="rounded-full bg-signal-soft px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] text-signal-deep uppercase">
                             Up next
-                          </span>
-                        ) : null}
-                        {step.state === "later" ? (
-                          <span className="rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] text-ink-muted uppercase">
-                            After
                           </span>
                         ) : null}
                       </div>

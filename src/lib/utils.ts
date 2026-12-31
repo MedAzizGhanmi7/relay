@@ -29,3 +29,21 @@ export function formatDate(
 ): string {
   return new Intl.DateTimeFormat("en-US", options).format(new Date(value));
 }
+
+/**
+ * Format a date + time explicitly in UTC so server-rendered due times and
+ * receipts are stable and honest about their zone.
+ */
+export function formatDateTime(
+  value: Date | string,
+  options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  },
+): string {
+  return new Intl.DateTimeFormat("en-US", options).format(new Date(value));
+}

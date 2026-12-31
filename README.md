@@ -8,9 +8,10 @@ of unresolved work, and an append-only activity log.
 
 > **Live:** https://relay-chi-neon.vercel.app
 >
-> **Status:** Day 2 of 7 — production deployment on Neon + Vercel, auth and
-> workspace creation, single-use invite links, the Team page, and the real Team
-> navigation link are done. Handoffs and item actions are scheduled in
+> **Status:** Day 3 of 7 — production deployment on Neon + Vercel, auth and
+> workspace creation, single-use invite links, the Team page, and handoffs
+> (create, supersede, carry forward, detail + index) are done. Item
+> acknowledge/resolve, activity, and settings are scheduled in
 > [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
@@ -59,12 +60,12 @@ no Postgres install needed. Data persists in `./.data/relay`.
 | `npm run build` / `npm start` | Production build and serve. |
 | `npm run lint` | ESLint (Next flat config). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites). |
-| `npm run test:e2e` | Build, then run the Playwright smoke + invite journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, workspaces, invites, handoffs). |
+| `npm run test:e2e` | Build, then run the Playwright smoke, invite, and handoff journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
 | `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
 | `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-## How it works (Days 1–2)
+## How it works (Days 1–3)
 
 1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
 2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
@@ -74,8 +75,9 @@ no Postgres install needed. Data persists in `./.data/relay`.
    the workspace, the owner membership, and a `workspace.created` activity
    record. Signed-in users with a workspace are redirected to theirs.
 4. **Workspace dashboard** (`/app/[slug]`) is gated by a membership join; missing
-   or unauthorized workspaces return 404. It shows the empty handoff state,
-   setup progress, and workspace details.
+   or unauthorized workspaces return 404. It shows the empty handoff state or
+   the active handoff card (title, summary, open/acknowledged/resolved counts,
+   link to detail), setup progress, and workspace details.
 5. **Team & invites** (`/app/[slug]/team`) lists members with roles and join
    dates. Owners pick a role (member or owner) and generate a single-use link;
    only the SHA-256 hash of the 32-byte token is stored, so the link is shown
@@ -86,7 +88,17 @@ no Postgres install needed. Data persists in `./.data/relay`.
    not expired, not already a member, insert the membership with the
    invitation's own role, mark it accepted, and log `member.joined`. Reused,
    expired, invalid, and already-member cases each show an explicit state.
-7. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
+7. **Handoffs** (`/app/[slug]/handoffs`, `/handoffs/new`, `/handoffs/[id]`)
+   lets any member write a shift handoff: a title, optional summary, and 1–50
+   items with details, priority, owner, and due time. Creating a handoff runs in
+   one transaction: lock the current active handoff, complete it, copy every
+   `open` or `acknowledged` item into the new handoff as `open` (linked via
+   `carried_from_item_id`, preserving owner/priority/details/due), mark the old
+   copies `carried_forward`, leave `resolved` items behind, and log
+   `handoff.created`, `handoff.completed`, and `item.carried_forward`. A partial
+   unique index allows only one active handoff per workspace; a losing
+   concurrent create returns a friendly conflict message.
+8. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
    their validated `next` destination.
 
 ## Project structure
@@ -96,10 +108,10 @@ drizzle/                 SQL migrations
 scripts/migrate.ts       migration runner (PGlite or Neon)
 docs/                    product spec, architecture, backlog
 src/app/                 routes: landing, (auth), onboarding, invite/[token], app/[slug], actions, api/auth
-src/components/          brand, ui, auth, onboarding, team, app shell + nav, marketing
+src/components/          brand, ui, auth, onboarding, team, handoffs, app shell + nav, marketing
 src/db/                  lazy database singleton + Drizzle schema
 src/lib/                 auth, session, validation, next-path, slug, activity, form state, utils
-src/server/              workspace + invite services, tenant gate, request origin
+src/server/              workspace + invite + handoff services, tenant gate, request origin
 ```
 
 ## Deploying

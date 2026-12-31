@@ -214,7 +214,7 @@ test("owner invites a teammate; invitee signs up through the link and joins", as
   await inviteeContext.close();
 });
 
-test("mobile nav exposes Team as a real link with an active state", async ({
+test("mobile nav exposes Team and Handoffs as real links with active states", async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -249,10 +249,33 @@ test("mobile nav exposes Team as a real link with an active state", async ({
     page.getByRole("heading", { name: "People on your shift." }),
   ).toBeVisible();
 
-  // Other nav items are still visibly locked in the mobile nav.
+  // Handoffs is a real link too; the remaining items stay visibly locked.
   const mobileNav = page.locator('header nav[aria-label="Workspace"]');
-  await expect(mobileNav.getByText("Handoffs")).toBeVisible();
-  await expect(mobileNav.getByText("Soon").first()).toBeVisible();
+  const handoffsLink = mobileNav.getByRole("link", {
+    name: "Handoffs",
+    exact: true,
+  });
+  await expect(handoffsLink).toBeVisible();
+  await expect(
+    mobileNav.getByRole("link", { name: "Activity", exact: true }),
+  ).toHaveCount(0);
+  const lockedActivity = mobileNav
+    .locator('[aria-disabled="true"]')
+    .filter({ hasText: "Activity" });
+  await expect(lockedActivity).toBeVisible();
+  await expect(lockedActivity).toContainText("Soon");
+  await expect(
+    mobileNav.locator('[aria-disabled="true"]').filter({ hasText: "Settings" }),
+  ).toBeVisible();
+
+  await handoffsLink.click();
+  await page.waitForURL(new RegExp(`${workspaceUrl}/handoffs$`));
+  await expect(
+    page.getByRole("link", { name: "Handoffs", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { name: "Shift handoffs." }),
+  ).toBeVisible();
 
   await context.close();
 });

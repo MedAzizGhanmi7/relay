@@ -29,7 +29,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Handoffs",
     icon: ClipboardList,
     segment: "/handoffs",
-    enabled: false,
+    enabled: true,
   },
   { label: "Activity", icon: History, segment: "/activity", enabled: false },
   { label: "Team", icon: Users, segment: "/team", enabled: true },
