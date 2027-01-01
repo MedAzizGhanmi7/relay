@@ -183,6 +183,7 @@ test("owner invites a teammate; invitee signs up through the link and joins", as
   expect(new URL(inviteePage.url()).pathname).toBe(workspaceUrl);
 
   // Signed out, a valid next is honored after signing in.
+  await inviteePage.getByRole("button", { name: "Account menu" }).click();
   await inviteePage.getByRole("button", { name: "Sign out" }).click();
   await inviteePage.waitForURL(/\/$/);
   await inviteePage.goto(secondInviteUrl);
@@ -202,6 +203,7 @@ test("owner invites a teammate; invitee signs up through the link and joins", as
   // Leave the invite screen, then sign out to test an off-site next.
   await inviteePage.getByRole("link", { name: "Open workspace" }).click();
   await inviteePage.waitForURL(new RegExp(`${workspaceUrl}$`));
+  await inviteePage.getByRole("button", { name: "Account menu" }).click();
   await inviteePage.getByRole("button", { name: "Sign out" }).click();
   await inviteePage.waitForURL(/\/$/);
   await inviteePage.goto("/sign-in?next=https://example.com");
@@ -249,7 +251,7 @@ test("mobile nav exposes Team and Handoffs as real links with active states", as
     page.getByRole("heading", { name: "People on your shift." }),
   ).toBeVisible();
 
-  // Handoffs and Activity are real links too; Settings stays visibly locked.
+  // Handoffs, Activity, and Settings are all real links with no locked items.
   const mobileNav = page.locator('header nav[aria-label="Workspace"]');
   const handoffsLink = mobileNav.getByRole("link", {
     name: "Handoffs",
@@ -260,13 +262,11 @@ test("mobile nav exposes Team and Handoffs as real links with active states", as
     mobileNav.getByRole("link", { name: "Activity", exact: true }),
   ).toBeVisible();
   await expect(
-    mobileNav.locator('[aria-disabled="true"]').filter({ hasText: "Activity" }),
+    mobileNav.getByRole("link", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  await expect(
+    mobileNav.locator('[aria-disabled="true"]').filter({ hasText: "Settings" }),
   ).toHaveCount(0);
-  const lockedSettings = mobileNav
-    .locator('[aria-disabled="true"]')
-    .filter({ hasText: "Settings" });
-  await expect(lockedSettings).toBeVisible();
-  await expect(lockedSettings).toContainText("Soon");
 
   await handoffsLink.click();
   await page.waitForURL(new RegExp(`${workspaceUrl}/handoffs$`));

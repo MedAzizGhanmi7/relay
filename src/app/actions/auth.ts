@@ -1,16 +1,20 @@
 "use server";
 
 import { APIError } from "better-auth/api";
+import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/lib/auth";
-import type { AuthFormState } from "@/lib/form-state";
+import type { AccountFormState, AuthFormState } from "@/lib/form-state";
 import { sanitizeNextPath } from "@/lib/next-path";
+import { requireActionSession } from "@/lib/session";
 import { getWorkspacesForUser } from "@/server/workspaces";
 import {
+  changePasswordSchema,
   collectFieldErrors,
   signInSchema,
   signUpSchema,
+  updateDisplayNameSchema,
 } from "@/lib/validation";
 
 function readField(formData: FormData, key: string): string {
@@ -172,6 +176,156 @@ export async function signOutAction(): Promise<void> {
     await getAuth().api.signOut({ headers: await headers() });
   } catch (error) {
     console.error("Sign-out failed:", error);
+  }
+  redirect("/");
+}
+
+export async function updateDisplayNameAction(
+  prevState: AccountFormState,
+  formData: FormData,
+): Promise<AccountFormState> {
+  void prevState;
+
+  const session = await requireActionSession();
+  const name = readField(formData, "name");
+
+  const parsed = updateDisplayNameSchema.safeParse({ name });
+  if (!parsed.success) {
+    return {
+      status: "error",
+      fieldErrors: collectFieldErrors(parsed.error),
+    };
+  }
+
+  try {
+    await getAuth().api.updateUser({
+      body: { name: parsed.data.name },
+      headers: await headers(),
+    });
+  } catch (error) {
+    if (error instanceof APIError) {
+      if (isRateLimited(error)) {
+        return {
+          status: "error",
+          message: "Too many attempts. Wait a minute, then try again.",
+        };
+      }
+      console.error("Display name update failed:", error.statusCode, error.message);
+      return {
+        status: "error",
+        message: "We could not update your display name. Please try again.",
+      };
+    }
+    console.error("Unexpected display name update error:", error);
+    return {
+      status: "error",
+      message: "Something went wrong on our side. Please try again.",
+    };
+  }
+
+  revalidatePath("/account");
+  const workspaces = await getWorkspacesForUser(session.user.id);
+  for (const workspace of workspaces) {
+    revalidatePath(`/app/${workspace.slug}`, "layout");
+  }
+
+  return { status: "success", message: "Display name updated." };
+}
+
+export async function changePasswordAction(
+  prevState: AccountFormState,
+  formData: FormData,
+): Promise<AccountFormState> {
+  void prevState;
+
+  await requireActionSession();
+  const raw = {
+    currentPassword: readField(formData, "currentPassword"),
+    newPassword: readField(formData, "newPassword"),
+    confirmPassword: readField(formData, "confirmPassword"),
+  };
+
+  const parsed = changePasswordSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      status: "error",
+      fieldErrors: collectFieldErrors(parsed.error),
+    };
+  }
+
+  try {
+    // `revokeOtherSessions: true` inside changePassword deletes every session
+    // (including this one) and mints a replacement, which makes the
+    // revalidation render below read the old, now-deleted session cookie and
+    // bounce to sign-in. Keep this session alive and revoke the others in a
+    // separate call instead.
+    await getAuth().api.changePassword({
+      body: {
+        currentPassword: parsed.data.currentPassword,
+        newPassword: parsed.data.newPassword,
+      },
+      headers: await headers(),
+    });
+  } catch (error) {
+    if (error instanceof APIError) {
+      if (isRateLimited(error)) {
+        return {
+          status: "error",
+          message: "Too many attempts. Wait a minute, then try again.",
+        };
+      }
+      const code =
+        typeof error.body?.code === "string" ? error.body.code : "";
+      const message =
+        `${error.message} ${error.body?.message ?? ""}`.toLowerCase();
+      if (
+        code === "INVALID_PASSWORD" ||
+        message.includes("invalid password") ||
+        message.includes("incorrect")
+      ) {
+        return {
+          status: "error",
+          message: "Your current password is incorrect.",
+          fieldErrors: { currentPassword: "Your current password is incorrect." },
+        };
+      }
+      console.error("Password change failed:", error.statusCode, error.message);
+      return {
+        status: "error",
+        message: "We could not update your password. Check your details and try again.",
+      };
+    }
+    console.error("Unexpected password change error:", error);
+    return {
+      status: "error",
+      message: "Something went wrong on our side. Please try again.",
+    };
+  }
+
+  try {
+    await getAuth().api.revokeOtherSessions({ headers: await headers() });
+  } catch (error) {
+    console.error("Revoking other sessions after password change failed:", error);
+    revalidatePath("/account");
+    return {
+      status: "success",
+      message:
+        "Password updated, but we could not sign out your other sessions. Use “Sign out of all sessions” below.",
+    };
+  }
+
+  revalidatePath("/account");
+  return {
+    status: "success",
+    message: "Password updated. Your other sessions were signed out.",
+  };
+}
+
+export async function signOutAllSessionsAction(): Promise<void> {
+  try {
+    await getAuth().api.revokeSessions({ headers: await headers() });
+  } catch (error) {
+    console.error("Sign-out of all sessions failed:", error);
   }
   redirect("/");
 }

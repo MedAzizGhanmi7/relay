@@ -34,6 +34,13 @@ export const itemPriorityEnum = pgEnum("item_priority", [
   "urgent",
 ]);
 
+export const notificationTypeEnum = pgEnum("notification_type", [
+  "item.acknowledged",
+  "item.resolved",
+  "item.reopened",
+  "item.carried",
+]);
+
 /**
  * A team or location. Everything in Relay is scoped to exactly one workspace.
  */
@@ -248,6 +255,46 @@ export const activityLog = pgTable(
   (table) => [
     index("activity_log_workspace_created_idx").on(
       table.workspaceId,
+      table.createdAt,
+    ),
+  ],
+);
+
+/**
+ * In-app notification for one recipient. Written in the same transaction as the
+ * item action that triggered it; never for a user acting on their own item.
+ * Rows are scoped to a workspace and marked read via `read_at`.
+ */
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    /** Recipient. */
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    type: notificationTypeEnum("type").notNull(),
+    handoffId: uuid("handoff_id").references(() => handoff.id, {
+      onDelete: "cascade",
+    }),
+    itemId: uuid("item_id").references(() => handoffItem.id, {
+      onDelete: "cascade",
+    }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("notification_user_read_created_idx").on(
+      table.userId,
+      table.readAt,
       table.createdAt,
     ),
   ],

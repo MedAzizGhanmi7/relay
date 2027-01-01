@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   collectFieldErrors,
   collectPathFieldErrors,
+  changePasswordSchema,
   createHandoffSchema,
   createWorkspaceSchema,
   signInSchema,
   signUpSchema,
+  updateDisplayNameSchema,
 } from "./validation";
 
 describe("signUpSchema", () => {
@@ -203,6 +205,74 @@ describe("createHandoffSchema", () => {
       );
       expect(errors["items.0.priority"]).toBe("Choose a valid priority.");
       expect(errors["items.0.dueAt"]).toBe("Choose a valid due date.");
+    }
+  });
+});
+
+describe("updateDisplayNameSchema", () => {
+  it("trims and accepts a display name", () => {
+    const result = updateDisplayNameSchema.safeParse({ name: "  Mira Chen  " });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.name).toBe("Mira Chen");
+    }
+  });
+
+  it("rejects names that are too short or too long", () => {
+    expect(updateDisplayNameSchema.safeParse({ name: " A " }).success).toBe(
+      false,
+    );
+    expect(
+      updateDisplayNameSchema.safeParse({ name: "a".repeat(61) }).success,
+    ).toBe(false);
+  });
+});
+
+describe("changePasswordSchema", () => {
+  const valid = {
+    currentPassword: "relay1234",
+    newPassword: "newrelay1234",
+    confirmPassword: "newrelay1234",
+  };
+
+  it("accepts a strong new password with a matching confirmation", () => {
+    expect(changePasswordSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("requires the current password", () => {
+    const result = changePasswordSchema.safeParse({
+      ...valid,
+      currentPassword: "",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(collectFieldErrors(result.error)).toEqual({
+        currentPassword: "Enter your current password.",
+      });
+    }
+  });
+
+  it("enforces the password policy on the new password", () => {
+    for (const weak of ["short1", "relayonly", "12345678"]) {
+      const result = changePasswordSchema.safeParse({
+        ...valid,
+        newPassword: weak,
+        confirmPassword: weak,
+      });
+      expect(result.success).toBe(false);
+    }
+  });
+
+  it("rejects a mismatched confirmation", () => {
+    const result = changePasswordSchema.safeParse({
+      ...valid,
+      confirmPassword: "different1234",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(collectFieldErrors(result.error)).toEqual({
+        confirmPassword: "Passwords do not match.",
+      });
     }
   });
 });

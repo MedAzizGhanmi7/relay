@@ -12,10 +12,16 @@ export type InviteRole = "owner" | "member";
 
 export type InviteErrorCode =
   | "not_owner"
+  | "not_found"
   | "invalid"
   | "expired"
   | "accepted"
   | "already_member";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 type InviteErrorDetails = {
   workspaceSlug?: string;
@@ -163,6 +169,183 @@ export async function createInvite(
   });
 
   return { id: row.id, token, role, expiresAt: row.expiresAt };
+}
+
+async function assertInviteOwner(
+  tx: Transaction,
+  workspaceId: string,
+  userId: string,
+): Promise<void> {
+  const [requester] = await tx
+    .select({ role: membership.role })
+    .from(membership)
+    .where(
+      and(
+        eq(membership.workspaceId, workspaceId),
+        eq(membership.userId, userId),
+      ),
+    )
+    .limit(1);
+
+  if (!requester || requester.role !== "owner") {
+    throw new InviteError(
+      "not_owner",
+      "Only workspace owners can manage invite links.",
+    );
+  }
+}
+
+/**
+ * Replace a pending invite's token with a fresh one (new hash, new 7-day
+ * expiry). The old link stops working immediately. Owner-only; the new raw
+ * token is returned once and never stored.
+ */
+export async function rotateInvite(
+  userId: string,
+  workspaceId: string,
+  inviteId: string,
+  db: Database = getDb(),
+): Promise<CreatedInvite> {
+  if (!UUID_PATTERN.test(inviteId)) {
+    throw new InviteError("not_found", "This invite link no longer exists.");
+  }
+
+  const token = generateInviteToken();
+  const tokenHash = hashInviteToken(token);
+  const expiresAt = new Date(
+    Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000,
+  );
+
+  return db.transaction(async (tx) => {
+    await assertInviteOwner(tx, workspaceId, userId);
+
+    const [invite] = await tx
+      .select({
+        id: invitation.id,
+        role: invitation.role,
+        expiresAt: invitation.expiresAt,
+        acceptedAt: invitation.acceptedAt,
+      })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.id, inviteId),
+          eq(invitation.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+
+    if (!invite) {
+      throw new InviteError("not_found", "This invite link no longer exists.");
+    }
+
+    if (invite.acceptedAt) {
+      throw new InviteError(
+        "accepted",
+        "This invite link has already been used. Create a new one instead.",
+      );
+    }
+
+    if (invite.expiresAt.getTime() <= Date.now()) {
+      throw new InviteError(
+        "expired",
+        "This invite link has already expired. Revoke it and create a new one.",
+      );
+    }
+
+    const [updated] = await tx
+      .update(invitation)
+      .set({ tokenHash, expiresAt })
+      .where(
+        and(
+          eq(invitation.id, invite.id),
+          eq(invitation.workspaceId, workspaceId),
+        ),
+      )
+      .returning({ role: invitation.role, expiresAt: invitation.expiresAt });
+
+    if (!updated) {
+      throw new Error("Invitation update returned no row.");
+    }
+
+    await tx.insert(activityLog).values({
+      workspaceId,
+      actorId: userId,
+      action: ACTIVITY_ACTIONS.inviteRotated,
+      metadata: { invitationId: invite.id, role: invite.role },
+    });
+
+    return {
+      id: invite.id,
+      token,
+      role: updated.role,
+      expiresAt: updated.expiresAt,
+    };
+  });
+}
+
+/**
+ * Revoke a pending invite by deleting it, which invalidates its token
+ * immediately. Owner-only; accepted invites are kept as history and cannot be
+ * revoked.
+ */
+export async function revokeInvite(
+  userId: string,
+  workspaceId: string,
+  inviteId: string,
+  db: Database = getDb(),
+): Promise<void> {
+  if (!UUID_PATTERN.test(inviteId)) {
+    throw new InviteError("not_found", "This invite link no longer exists.");
+  }
+
+  await db.transaction(async (tx) => {
+    await assertInviteOwner(tx, workspaceId, userId);
+
+    const [invite] = await tx
+      .select({
+        id: invitation.id,
+        role: invitation.role,
+        acceptedAt: invitation.acceptedAt,
+      })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.id, inviteId),
+          eq(invitation.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+
+    if (!invite) {
+      throw new InviteError("not_found", "This invite link no longer exists.");
+    }
+
+    if (invite.acceptedAt) {
+      throw new InviteError(
+        "accepted",
+        "This invite link has already been used and cannot be revoked.",
+      );
+    }
+
+    await tx
+      .delete(invitation)
+      .where(
+        and(
+          eq(invitation.id, invite.id),
+          eq(invitation.workspaceId, workspaceId),
+        ),
+      );
+
+    await tx.insert(activityLog).values({
+      workspaceId,
+      actorId: userId,
+      action: ACTIVITY_ACTIONS.inviteRevoked,
+      metadata: { invitationId: invite.id, role: invite.role },
+    });
+  });
 }
 
 /**

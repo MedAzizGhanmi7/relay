@@ -68,3 +68,36 @@ export type AddItemFormState = {
 };
 
 export const initialAddItemFormState: AddItemFormState = { status: "idle" };
+
+export type WorkspaceSettingsState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+  fieldErrors?: Record<string, string>;
+  values?: {
+    name?: string;
+  };
+};
+
+export const initialWorkspaceSettingsState: WorkspaceSettingsState = {
+  status: "idle",
+};
+
+export type InviteActionState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+  rotatedInvite?: {
+    url: string;
+    role: "owner" | "member";
+    expiresAt: string;
+  };
+};
+
+export const initialInviteActionState: InviteActionState = { status: "idle" };
+
+export type AccountFormState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+  fieldErrors?: Record<string, string>;
+};
+
+export const initialAccountFormState: AccountFormState = { status: "idle" };

@@ -7,6 +7,10 @@ import {
   createHandoffSchema,
   type CreateHandoffPayload,
 } from "@/lib/validation";
+import {
+  createNotification,
+  resolveOriginalItemAuthorId,
+} from "@/server/notifications";
 
 export type HandoffErrorCode = "not_member" | "invalid_owner" | "conflict";
 
@@ -234,6 +238,8 @@ export async function createHandoff(
               priority: handoffItem.priority,
               ownerId: handoffItem.ownerId,
               dueAt: handoffItem.dueAt,
+              createdById: handoffItem.createdById,
+              carriedFromItemId: handoffItem.carriedFromItemId,
             })
             .from(handoffItem)
             .where(
@@ -363,6 +369,22 @@ export async function createHandoff(
               toItemId: copy.id,
               title: item.title,
             },
+          });
+
+          // One receipt per carried item per new handoff, credited to the
+          // original author. Self-carrying stays silent.
+          const originalAuthorId = await resolveOriginalItemAuthorId(
+            tx,
+            workspaceId,
+            item,
+          );
+          await createNotification(tx, {
+            workspaceId,
+            userId: originalAuthorId,
+            actorId: userId,
+            type: "item.carried",
+            handoffId: created.id,
+            itemId: copy.id,
           });
 
           carriedItemCount += 1;

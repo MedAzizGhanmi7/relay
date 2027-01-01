@@ -7,7 +7,8 @@ import {
   RotateCcw,
   type LucideIcon,
 } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 import { transitionItemAction } from "@/app/actions/handoff-items";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
@@ -82,11 +83,18 @@ export function ItemActions({
   itemId: string;
   status: ItemStatus;
 }) {
+  const router = useRouter();
   const [state, formAction, pending] = useActionState(
     transitionItemAction,
     initialItemActionState,
   );
   const [pendingIntent, setPendingIntent] = useState<ItemAction | null>(null);
+
+  useEffect(() => {
+    if (state.status === "success") {
+      router.refresh();
+    }
+  }, [router, state.status]);
 
   const actions = actionsForStatus(status);
   if (actions.length === 0) return null;

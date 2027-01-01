@@ -1,6 +1,6 @@
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,10 +8,14 @@ import type { Database } from "@/db";
 import * as schema from "@/db/schema";
 import { activityLog, membership, user, workspace } from "@/db/schema";
 import {
+  changeMemberRole,
   createWorkspaceForUser,
   getWorkspaceAccess,
   getWorkspaceMemberCount,
   getWorkspacesForUser,
+  removeMember,
+  renameWorkspace,
+  WorkspaceError,
 } from "./workspaces";
 
 let client: PGlite;
@@ -142,5 +146,195 @@ describe("workspace access control", () => {
       role: "member",
     });
     expect(await getWorkspaceMemberCount(created.id, db)).toBe(2);
+  });
+});
+
+async function expectWorkspaceError(
+  promise: Promise<unknown>,
+  code: WorkspaceError["code"],
+) {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(WorkspaceError);
+  expect((error as WorkspaceError).code).toBe(code);
+  return error as WorkspaceError;
+}
+
+async function membershipFor(workspaceId: string, userId: string) {
+  const [row] = await db
+    .select({ role: membership.role })
+    .from(membership)
+    .where(
+      and(eq(membership.workspaceId, workspaceId), eq(membership.userId, userId)),
+    );
+  return row ?? null;
+}
+
+async function logsFor(workspaceId: string, action: string) {
+  return db
+    .select()
+    .from(activityLog)
+    .where(
+      and(
+        eq(activityLog.workspaceId, workspaceId),
+        eq(activityLog.action, action),
+      ),
+    );
+}
+
+describe("renameWorkspace", () => {
+  it("lets an owner rename while keeping the slug and logs previous and new names", async () => {
+    const created = await createWorkspaceForUser(OWNER_ID, "Old Name Lab", db);
+
+    const renamed = await renameWorkspace(
+      OWNER_ID,
+      created.id,
+      "  New Name Lab  ",
+      db,
+    );
+    expect(renamed.name).toBe("New Name Lab");
+    expect(renamed.slug).toBe(created.slug);
+    expect(renamed.id).toBe(created.id);
+
+    const [stored] = await db
+      .select()
+      .from(workspace)
+      .where(eq(workspace.id, created.id));
+    expect(stored?.name).toBe("New Name Lab");
+    expect(stored?.slug).toBe(created.slug);
+
+    const logs = await logsFor(created.id, "workspace.renamed");
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      actorId: OWNER_ID,
+      action: "workspace.renamed",
+      metadata: { previousName: "Old Name Lab", name: "New Name Lab" },
+    });
+
+    // Saving the same name is a no-op and writes no additional audit row.
+    const unchanged = await renameWorkspace(
+      OWNER_ID,
+      created.id,
+      "New Name Lab",
+      db,
+    );
+    expect(unchanged.name).toBe("New Name Lab");
+    expect(await logsFor(created.id, "workspace.renamed")).toHaveLength(1);
+  });
+
+  it("rejects non-owners, outsiders, and invalid names without changing anything", async () => {
+    const created = await createWorkspaceForUser(OWNER_ID, "Rename Guard Lab", db);
+    await db.insert(membership).values({
+      workspaceId: created.id,
+      userId: OTHER_ID,
+      role: "member",
+    });
+
+    await expectWorkspaceError(
+      renameWorkspace(OTHER_ID, created.id, "Hijacked Lab", db),
+      "not_owner",
+    );
+    await expectWorkspaceError(
+      renameWorkspace("missing-user", created.id, "Hijacked Lab", db),
+      "not_owner",
+    );
+    await expect(
+      renameWorkspace(OWNER_ID, created.id, " ", db),
+    ).rejects.toThrow();
+
+    const [stored] = await db
+      .select()
+      .from(workspace)
+      .where(eq(workspace.id, created.id));
+    expect(stored?.name).toBe("Rename Guard Lab");
+    expect(await logsFor(created.id, "workspace.renamed")).toHaveLength(0);
+  });
+});
+
+describe("owner guard", () => {
+  it("refuses to demote or remove the last owner", async () => {
+    const created = await createWorkspaceForUser(OWNER_ID, "Last Owner Lab", db);
+
+    await expectWorkspaceError(
+      changeMemberRole(OWNER_ID, created.id, OWNER_ID, "member", db),
+      "last_owner",
+    );
+    await expectWorkspaceError(
+      removeMember(OWNER_ID, created.id, OWNER_ID, db),
+      "last_owner",
+    );
+
+    expect(await membershipFor(created.id, OWNER_ID)).toEqual({ role: "owner" });
+    expect(await logsFor(created.id, "member.role_changed")).toHaveLength(0);
+    expect(await logsFor(created.id, "member.removed")).toHaveLength(0);
+  });
+
+  it("keeps at least one owner through promotions, demotions, and removals", async () => {
+    const created = await createWorkspaceForUser(OWNER_ID, "Owner Guard Lab", db);
+    await db.insert(membership).values({
+      workspaceId: created.id,
+      userId: OTHER_ID,
+      role: "member",
+    });
+
+    // Plain members cannot manage roles or remove anyone.
+    await expectWorkspaceError(
+      changeMemberRole(OTHER_ID, created.id, OWNER_ID, "member", db),
+      "not_owner",
+    );
+    await expectWorkspaceError(
+      removeMember(OTHER_ID, created.id, OWNER_ID, db),
+      "not_owner",
+    );
+    await expectWorkspaceError(
+      changeMemberRole(OWNER_ID, created.id, "missing-user", "member", db),
+      "not_found",
+    );
+
+    // Promote a second owner, then that owner demotes the original owner.
+    await expect(
+      changeMemberRole(OWNER_ID, created.id, OTHER_ID, "owner", db),
+    ).resolves.toEqual({ userId: OTHER_ID, role: "owner" });
+    await expect(
+      changeMemberRole(OTHER_ID, created.id, OWNER_ID, "member", db),
+    ).resolves.toEqual({ userId: OWNER_ID, role: "member" });
+
+    const roleLogs = await logsFor(created.id, "member.role_changed");
+    expect(roleLogs).toHaveLength(2);
+    expect(roleLogs[0]).toMatchObject({
+      actorId: OWNER_ID,
+      metadata: {
+        targetUserId: OTHER_ID,
+        targetName: "Sam Rivera",
+        previousRole: "member",
+        role: "owner",
+      },
+    });
+
+    // With the original owner demoted, OTHER is the last owner and protected.
+    await expectWorkspaceError(
+      changeMemberRole(OTHER_ID, created.id, OTHER_ID, "member", db),
+      "last_owner",
+    );
+    await expectWorkspaceError(
+      removeMember(OTHER_ID, created.id, OTHER_ID, db),
+      "last_owner",
+    );
+    expect(await membershipFor(created.id, OTHER_ID)).toEqual({ role: "owner" });
+
+    // Promoting the original owner again and removing them is allowed.
+    await changeMemberRole(OTHER_ID, created.id, OWNER_ID, "owner", db);
+    await removeMember(OTHER_ID, created.id, OWNER_ID, db);
+    expect(await membershipFor(created.id, OWNER_ID)).toBeNull();
+    expect(await membershipFor(created.id, OTHER_ID)).toEqual({ role: "owner" });
+
+    const removedLogs = await logsFor(created.id, "member.removed");
+    expect(removedLogs).toHaveLength(1);
+    expect(removedLogs[0]).toMatchObject({
+      actorId: OTHER_ID,
+      metadata: { targetUserId: OWNER_ID, targetName: "Alex Morgan" },
+    });
   });
 });

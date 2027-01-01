@@ -6,6 +6,11 @@ import {
   handoffItemInputSchema,
   type HandoffItemPayload,
 } from "@/lib/validation";
+import {
+  createNotification,
+  resolveOriginalItemAuthorId,
+  type NotificationType,
+} from "@/server/notifications";
 
 export type HandoffItemRecord = typeof handoffItem.$inferSelect;
 export type HandoffItemStatus = HandoffItemRecord["status"];
@@ -41,6 +46,12 @@ type TransitionConfig = {
   target: "open" | "acknowledged" | "resolved";
   activity: (typeof ACTIVITY_ACTIONS)[keyof typeof ACTIVITY_ACTIONS];
   invalidMessage: (status: HandoffItemStatus) => string;
+};
+
+const NOTIFICATION_TYPES: Record<HandoffItemAction, NotificationType> = {
+  acknowledge: "item.acknowledged",
+  resolve: "item.resolved",
+  reopen: "item.reopened",
 };
 
 const TRANSITIONS: Record<HandoffItemAction, TransitionConfig> = {
@@ -235,6 +246,18 @@ async function transitionItem(
         handoffSequence: parent.sequence,
         previousStatus: item.status,
       },
+    });
+
+    // Notify the original author in the same transaction as the transition.
+    // Self-actions are filtered out inside createNotification.
+    const authorId = await resolveOriginalItemAuthorId(tx, item.workspaceId, item);
+    await createNotification(tx, {
+      workspaceId: item.workspaceId,
+      userId: authorId,
+      actorId: userId,
+      type: NOTIFICATION_TYPES[action],
+      handoffId: item.handoffId,
+      itemId: item.id,
     });
 
     return updated;

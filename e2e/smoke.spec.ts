@@ -81,8 +81,9 @@ test("sign up, create workspace, sign out, sign in, and tenant gate", async ({
     page.getByRole("heading", { name: "This page is not on your shift." }),
   ).toBeVisible();
 
-  // Sign out
+  // Sign out from the account menu in the sidebar
   await page.goto(workspaceUrl);
+  await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/$/);
 

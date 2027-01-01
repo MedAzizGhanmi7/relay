@@ -20,9 +20,20 @@ import { getActiveHandoff } from "@/server/handoffs";
 import { getWorkspaceContext } from "@/server/workspace-context";
 import { getWorkspaceMemberCount } from "@/server/workspaces";
 
-export const metadata: Metadata = {
-  title: "Workspace overview",
-};
+// The layout's title template only applies to child route segments, not to
+// this page in the same segment, so the overview builds its own title.
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const context = await getWorkspaceContext(slug);
+
+  return {
+    title: { absolute: `Workspace overview · ${context.workspace.name}` },
+  };
+}
 
 const handoffSteps = [
   {

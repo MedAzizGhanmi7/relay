@@ -1,6 +1,24 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app/app-shell";
+import { getUnreadNotificationCount } from "@/server/notifications";
 import { getWorkspaceContext } from "@/server/workspace-context";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const context = await getWorkspaceContext(slug);
+
+  return {
+    title: {
+      default: context.workspace.name,
+      template: `%s · ${context.workspace.name}`,
+    },
+  };
+}
 
 export default async function WorkspaceLayout({
   children,
@@ -11,6 +29,10 @@ export default async function WorkspaceLayout({
 }) {
   const { slug } = await params;
   const context = await getWorkspaceContext(slug);
+  const unreadCount = await getUnreadNotificationCount(
+    context.user.id,
+    context.workspace.id,
+  );
 
   return (
     <AppShell
@@ -20,6 +42,7 @@ export default async function WorkspaceLayout({
       }}
       role={context.role}
       user={{ name: context.user.name, email: context.user.email }}
+      unreadCount={unreadCount}
     >
       {children}
     </AppShell>

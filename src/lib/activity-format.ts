@@ -135,6 +135,24 @@ export function describeActivity(
       return { parts, icon: "workspace", tone: "neutral" };
     }
 
+    case ACTIVITY_ACTIONS.workspaceRenamed: {
+      const previousName = readString(metadata, "previousName");
+      const nextName = readString(metadata, "name");
+      parts.push(text(" renamed the workspace"));
+      if (previousName && nextName) {
+        parts.push(
+          text(" from "),
+          entity(`“${previousName}”`),
+          text(" to "),
+          entity(`“${nextName}”`),
+        );
+      } else if (nextName) {
+        parts.push(text(" to "), entity(`“${nextName}”`));
+      }
+      parts.push(text("."));
+      return { parts, icon: "workspace", tone: "neutral" };
+    }
+
     case ACTIVITY_ACTIONS.memberInvited: {
       const role = readRole(metadata);
       parts.push(
@@ -147,6 +165,47 @@ export function describeActivity(
         text("."),
       );
       return { parts, icon: "invite", tone: "neutral" };
+    }
+
+    case ACTIVITY_ACTIONS.memberRoleChanged: {
+      const targetName = readString(metadata, "targetName");
+      const role = readRole(metadata);
+      parts.push(
+        text(" changed "),
+        entity(targetName ?? "a teammate"),
+        text(role ? `'s role to ${role}.` : "'s role."),
+      );
+      return { parts, icon: "join", tone: "neutral" };
+    }
+
+    case ACTIVITY_ACTIONS.memberRemoved: {
+      const targetName = readString(metadata, "targetName");
+      parts.push(
+        text(" removed "),
+        entity(targetName ?? "a teammate"),
+        text(" from the "),
+        link("team", `${base}/team`),
+        text("."),
+      );
+      return { parts, icon: "join", tone: "muted" };
+    }
+
+    case ACTIVITY_ACTIONS.inviteRotated: {
+      parts.push(
+        text(" replaced a pending invite link for the "),
+        link("team", `${base}/team`),
+        text(" with a fresh one."),
+      );
+      return { parts, icon: "invite", tone: "neutral" };
+    }
+
+    case ACTIVITY_ACTIONS.inviteRevoked: {
+      parts.push(
+        text(" revoked a pending invite link for the "),
+        link("team", `${base}/team`),
+        text("."),
+      );
+      return { parts, icon: "invite", tone: "muted" };
     }
 
     case ACTIVITY_ACTIONS.memberJoined: {

@@ -17,6 +17,8 @@ import {
   INVITE_TTL_DAYS,
   listPendingInvites,
   listWorkspaceMembers,
+  revokeInvite,
+  rotateInvite,
 } from "./invites";
 import { createWorkspaceForUser } from "./workspaces";
 
@@ -505,5 +507,267 @@ describe("listPendingInvites", () => {
       expect(item.expiresAt.getTime()).toBeGreaterThan(Date.now());
     }
     expect(pending.find((item) => item.id === second.id)?.role).toBe("owner");
+  });
+});
+
+describe("rotateInvite", () => {
+  it("replaces the token hash and expiry, invalidates the old link, and logs invite.rotated", async () => {
+    const created = await setupWorkspace("Rotate Lab");
+    const invite = await createInvite(
+      OWNER_ID,
+      created.id,
+      { role: "owner" },
+      db,
+    );
+    const [beforeRow] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, invite.id));
+
+    const before = Date.now();
+    const rotated = await rotateInvite(OWNER_ID, created.id, invite.id, db);
+    const after = Date.now();
+    const ttlMs = INVITE_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+    expect(rotated.id).toBe(invite.id);
+    expect(rotated.role).toBe("owner");
+    expect(rotated.token).not.toBe(invite.token);
+    expect(rotated.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(rotated.expiresAt.getTime()).toBeGreaterThanOrEqual(before + ttlMs);
+    expect(rotated.expiresAt.getTime()).toBeLessThanOrEqual(after + ttlMs);
+
+    const [row] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, invite.id));
+    expect(row?.tokenHash).toBe(hashInviteToken(rotated.token));
+    expect(row?.tokenHash).not.toBe(beforeRow?.tokenHash);
+    expect(row?.role).toBe("owner");
+    expect(row?.acceptedAt).toBeNull();
+
+    // The old raw token is dead; the replacement opens the pending invite.
+    await expect(getInviteByToken(invite.token, db)).resolves.toBeNull();
+    const pending = await getInviteByToken(rotated.token, db);
+    expect(pending).toMatchObject({
+      id: invite.id,
+      role: "owner",
+      status: "pending",
+    });
+
+    const logs = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.workspaceId, created.id),
+          eq(activityLog.action, "invite.rotated"),
+        ),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.actorId).toBe(OWNER_ID);
+    expect(logs[0]?.metadata).toMatchObject({
+      invitationId: invite.id,
+      role: "owner",
+    });
+    expect(JSON.stringify(logs[0]?.metadata)).not.toContain(rotated.token);
+  });
+
+  it("rejects non-owners, unknown ids, accepted invites, and expired invites without changing hashes", async () => {
+    const created = await setupWorkspace("Rotate Guard Lab");
+    const pending = await createInvite(OWNER_ID, created.id, {}, db);
+    const [pendingBefore] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, pending.id));
+
+    await expectInviteError(
+      rotateInvite(MEMBER_ID, created.id, pending.id, db),
+      "not_owner",
+    );
+    await expectInviteError(
+      rotateInvite(OUTSIDER_ID, created.id, pending.id, db),
+      "not_owner",
+    );
+    await expectInviteError(
+      rotateInvite(OWNER_ID, created.id, "not-a-uuid", db),
+      "not_found",
+    );
+    await expectInviteError(
+      rotateInvite(
+        OWNER_ID,
+        created.id,
+        "00000000-0000-0000-0000-000000000000",
+        db,
+      ),
+      "not_found",
+    );
+
+    const [pendingAfter] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, pending.id));
+    expect(pendingAfter?.tokenHash).toBe(pendingBefore?.tokenHash);
+    expect(pendingAfter?.expiresAt.getTime()).toBe(
+      pendingBefore?.expiresAt.getTime(),
+    );
+
+    const accepted = await createInvite(OWNER_ID, created.id, {}, db);
+    await acceptInvite(OUTSIDER_ID, accepted.token, db);
+    const [acceptedBefore] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, accepted.id));
+    await expectInviteError(
+      rotateInvite(OWNER_ID, created.id, accepted.id, db),
+      "accepted",
+    );
+    const [acceptedAfter] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, accepted.id));
+    expect(acceptedAfter?.tokenHash).toBe(acceptedBefore?.tokenHash);
+
+    const expired = await createInvite(OWNER_ID, created.id, {}, db);
+    const past = new Date(Date.now() - 60_000);
+    await db
+      .update(invitation)
+      .set({ expiresAt: past })
+      .where(eq(invitation.id, expired.id));
+    const [expiredBefore] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, expired.id));
+    await expectInviteError(
+      rotateInvite(OWNER_ID, created.id, expired.id, db),
+      "expired",
+    );
+    const [expiredAfter] = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, expired.id));
+    expect(expiredAfter?.tokenHash).toBe(expiredBefore?.tokenHash);
+
+    const rotateLogs = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.workspaceId, created.id),
+          eq(activityLog.action, "invite.rotated"),
+        ),
+      );
+    expect(rotateLogs).toHaveLength(0);
+  });
+});
+
+describe("revokeInvite", () => {
+  it("deletes a pending invite, invalidates its token, and logs invite.revoked", async () => {
+    const created = await setupWorkspace("Revoke Lab");
+    const invite = await createInvite(
+      OWNER_ID,
+      created.id,
+      { role: "member" },
+      db,
+    );
+
+    await revokeInvite(OWNER_ID, created.id, invite.id, db);
+
+    const rows = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, invite.id));
+    expect(rows).toHaveLength(0);
+    await expect(getInviteByToken(invite.token, db)).resolves.toBeNull();
+
+    const logs = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.workspaceId, created.id),
+          eq(activityLog.action, "invite.revoked"),
+        ),
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.actorId).toBe(OWNER_ID);
+    expect(logs[0]?.metadata).toMatchObject({
+      invitationId: invite.id,
+      role: "member",
+    });
+
+    await expectInviteError(
+      revokeInvite(OWNER_ID, created.id, invite.id, db),
+      "not_found",
+    );
+
+    // Expired pending invites can still be cleaned up.
+    const expired = await createInvite(OWNER_ID, created.id, {}, db);
+    await db
+      .update(invitation)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitation.id, expired.id));
+    await revokeInvite(OWNER_ID, created.id, expired.id, db);
+    const expiredRows = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, expired.id));
+    expect(expiredRows).toHaveLength(0);
+  });
+
+  it("rejects non-owners, unknown ids, and accepted invites without deleting anything", async () => {
+    const created = await setupWorkspace("Revoke Guard Lab");
+    const pending = await createInvite(OWNER_ID, created.id, {}, db);
+
+    await expectInviteError(
+      revokeInvite(MEMBER_ID, created.id, pending.id, db),
+      "not_owner",
+    );
+    await expectInviteError(
+      revokeInvite(OUTSIDER_ID, created.id, pending.id, db),
+      "not_owner",
+    );
+    await expectInviteError(
+      revokeInvite(OWNER_ID, created.id, "not-a-uuid", db),
+      "not_found",
+    );
+    await expectInviteError(
+      revokeInvite(
+        OWNER_ID,
+        created.id,
+        "00000000-0000-0000-0000-000000000000",
+        db,
+      ),
+      "not_found",
+    );
+
+    const pendingRows = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, pending.id));
+    expect(pendingRows).toHaveLength(1);
+
+    const accepted = await createInvite(OWNER_ID, created.id, {}, db);
+    await acceptInvite(OUTSIDER_ID, accepted.token, db);
+    await expectInviteError(
+      revokeInvite(OWNER_ID, created.id, accepted.id, db),
+      "accepted",
+    );
+    const acceptedRows = await db
+      .select()
+      .from(invitation)
+      .where(eq(invitation.id, accepted.id));
+    expect(acceptedRows).toHaveLength(1);
+    expect(acceptedRows[0]?.acceptedAt).toBeInstanceOf(Date);
+
+    const revokeLogs = await db
+      .select()
+      .from(activityLog)
+      .where(
+        and(
+          eq(activityLog.workspaceId, created.id),
+          eq(activityLog.action, "invite.revoked"),
+        ),
+      );
+    expect(revokeLogs).toHaveLength(0);
   });
 });

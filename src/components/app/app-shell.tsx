@@ -1,9 +1,8 @@
-import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
-import { signOutAction } from "@/app/actions/auth";
+import { NotificationBell } from "@/components/app/notification-bell";
+import { UserMenu } from "@/components/app/user-menu";
 import { WorkspaceNav } from "@/components/app/workspace-nav";
 import { Logo } from "@/components/brand/logo";
-import { getInitials } from "@/lib/utils";
 
 type AppShellProps = {
   children: ReactNode;
@@ -16,6 +15,7 @@ type AppShellProps = {
     name: string;
     email: string;
   };
+  unreadCount: number;
 };
 
 function WorkspaceMark({ name }: { name: string }) {
@@ -27,52 +27,23 @@ function WorkspaceMark({ name }: { name: string }) {
   );
 }
 
-function SignOutButton({
-  variant = "sidebar",
-}: {
-  variant?: "sidebar" | "mobile";
-}) {
-  if (variant === "mobile") {
-    return (
-      <form action={signOutAction}>
-        <button
-          type="submit"
-          aria-label="Sign out"
-          className="inline-flex size-10 items-center justify-center rounded-full border border-line bg-paper-raised text-ink-soft transition-colors hover:border-ink hover:text-ink"
-        >
-          <LogOut className="size-4" aria-hidden="true" />
-        </button>
-      </form>
-    );
-  }
-
-  return (
-    <form action={signOutAction}>
-      <button
-        type="submit"
-        className="inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
-      >
-        <LogOut className="size-4" aria-hidden="true" />
-        Sign out
-      </button>
-    </form>
-  );
-}
-
 export function AppShell({
   children,
   workspace,
   role,
   user,
+  unreadCount,
 }: AppShellProps) {
-  const initials = getInitials(user.name);
-
   return (
     <div className="min-h-dvh bg-paper lg:grid lg:grid-cols-[17.5rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-paper-raised/70 lg:flex">
         <div className="flex h-full flex-col p-4">
-          <div className="px-2 pt-2 pb-5">
+          <div className="flex items-center justify-between gap-2 px-2 pt-2 pb-5">
             <Logo href="/" />
+            <NotificationBell
+              slug={workspace.slug}
+              unreadCount={unreadCount}
+            />
           </div>
 
           <div className="rounded-2xl border border-line bg-paper p-3">
@@ -95,20 +66,11 @@ export function AppShell({
           <WorkspaceNav slug={workspace.slug} variant="sidebar" />
 
           <div className="mt-4 border-t border-line pt-3">
-            <div className="flex items-center gap-3 px-2 pb-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-forest text-xs font-bold text-paper">
-                {initials}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm leading-tight font-bold">
-                  {user.name}
-                </p>
-                <p className="mt-0.5 truncate text-xs text-ink-muted">
-                  {user.email}
-                </p>
-              </div>
-            </div>
-            <SignOutButton />
+            <UserMenu
+              slug={workspace.slug}
+              user={user}
+              variant="sidebar"
+            />
           </div>
         </div>
       </aside>
@@ -128,7 +90,13 @@ export function AppShell({
                 </p>
               </div>
             </div>
-            <SignOutButton variant="mobile" />
+            <div className="flex shrink-0 items-center gap-2">
+              <NotificationBell
+                slug={workspace.slug}
+                unreadCount={unreadCount}
+              />
+              <UserMenu slug={workspace.slug} user={user} variant="mobile" />
+            </div>
           </div>
           <WorkspaceNav slug={workspace.slug} variant="mobile" />
         </header>

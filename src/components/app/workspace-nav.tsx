@@ -5,7 +5,6 @@ import {
   ClipboardList,
   History,
   LayoutDashboard,
-  LockKeyhole,
   Settings,
   Users,
 } from "lucide-react";
@@ -18,27 +17,14 @@ type NavItem = {
   icon: typeof LayoutDashboard;
   /** Path segment after /app/[slug]; empty string for the overview. */
   segment: string;
-  enabled: boolean;
 };
 
-// Only the routes that exist are real links. Everything else stays visibly
-// locked until the day it ships.
 const NAV_ITEMS: NavItem[] = [
-  { label: "Overview", icon: LayoutDashboard, segment: "", enabled: true },
-  {
-    label: "Handoffs",
-    icon: ClipboardList,
-    segment: "/handoffs",
-    enabled: true,
-  },
-  { label: "Activity", icon: History, segment: "/activity", enabled: true },
-  { label: "Team", icon: Users, segment: "/team", enabled: true },
-  {
-    label: "Settings",
-    icon: Settings,
-    segment: "/settings",
-    enabled: false,
-  },
+  { label: "Overview", icon: LayoutDashboard, segment: "" },
+  { label: "Handoffs", icon: ClipboardList, segment: "/handoffs" },
+  { label: "Activity", icon: History, segment: "/activity" },
+  { label: "Team", icon: Users, segment: "/team" },
+  { label: "Settings", icon: Settings, segment: "/settings" },
 ];
 
 function useActiveCheck(slug: string) {
@@ -52,23 +38,6 @@ function useActiveCheck(slug: string) {
     }
     return pathname === href || pathname.startsWith(`${href}/`);
   };
-}
-
-function LockedBadge({ compact = false }: { compact?: boolean }) {
-  if (compact) {
-    return (
-      <span className="font-mono text-[0.52rem] tracking-[0.08em] uppercase opacity-70">
-        Soon
-      </span>
-    );
-  }
-
-  return (
-    <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2 py-0.5 font-mono text-[0.54rem] font-semibold tracking-[0.1em] uppercase">
-      <LockKeyhole className="size-2.5" aria-hidden="true" />
-      Soon
-    </span>
-  );
 }
 
 export function WorkspaceNav({
@@ -90,22 +59,6 @@ export function WorkspaceNav({
         <ul className="space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-
-            if (!item.enabled) {
-              return (
-                <li key={item.label}>
-                  <span
-                    aria-disabled="true"
-                    className="flex cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted"
-                  >
-                    <Icon className="size-4" aria-hidden="true" />
-                    {item.label}
-                    <LockedBadge />
-                  </span>
-                </li>
-              );
-            }
-
             const active = isActive(item.segment);
             return (
               <li key={item.label}>
@@ -143,19 +96,6 @@ export function WorkspaceNav({
       className="flex gap-1.5 overflow-x-auto border-t border-line/70 px-4 py-2"
     >
       {NAV_ITEMS.map((item) => {
-        if (!item.enabled) {
-          return (
-            <span
-              key={item.label}
-              aria-disabled="true"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-xs font-medium text-ink-muted"
-            >
-              {item.label}
-              <LockedBadge compact />
-            </span>
-          );
-        }
-
         const active = isActive(item.segment);
         return (
           <Link

@@ -7,6 +7,13 @@ export const emailField = z
   .max(254, "Email is too long.")
   .pipe(z.email("Enter a valid email address."));
 
+export const passwordSchema = z
+  .string()
+  .min(8, "Use at least 8 characters.")
+  .max(72, "Use 72 characters or fewer.")
+  .regex(/[A-Za-z]/, "Include at least one letter.")
+  .regex(/[0-9]/, "Include at least one number.");
+
 export const signUpSchema = z
   .object({
     name: z
@@ -15,12 +22,7 @@ export const signUpSchema = z
       .min(2, "Enter your full name.")
       .max(60, "Keep your name under 60 characters."),
     email: emailField,
-    password: z
-      .string()
-      .min(8, "Use at least 8 characters.")
-      .max(72, "Use 72 characters or fewer.")
-      .regex(/[A-Za-z]/, "Include at least one letter.")
-      .regex(/[0-9]/, "Include at least one number."),
+    password: passwordSchema,
     confirmPassword: z.string().min(1, "Confirm your password."),
   })
   .refine((values) => values.password === values.confirmPassword, {
@@ -39,6 +41,34 @@ export const signInSchema = z.object({
 });
 
 export type SignInInput = z.infer<typeof signInSchema>;
+
+export const displayNameSchema = z
+  .string()
+  .trim()
+  .min(2, "Enter a display name of at least 2 characters.")
+  .max(60, "Keep your display name under 60 characters.");
+
+export const updateDisplayNameSchema = z.object({
+  name: displayNameSchema,
+});
+
+export type UpdateDisplayNameInput = z.infer<typeof updateDisplayNameSchema>;
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .min(1, "Enter your current password.")
+      .max(128, "Password is too long."),
+    newPassword: passwordSchema,
+    confirmPassword: z.string().min(1, "Confirm your new password."),
+  })
+  .refine((values) => values.newPassword === values.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match.",
+  });
+
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export const workspaceNameSchema = z
   .string()

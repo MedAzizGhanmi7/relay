@@ -8,13 +8,16 @@ of unresolved work, and an append-only activity log.
 
 > **Live:** https://relay-chi-neon.vercel.app
 >
-> **Status:** Day 5 of 7 — production deployment on Neon + Vercel, auth and
+> **Status:** Day 6 of 7 — production deployment on Neon + Vercel, auth and
 > workspace creation, single-use invite links, the Team page, handoffs
 > (create, supersede, carry forward, detail + index), item lifecycle
 > (acknowledge, resolve, reopen, add mid-shift, receipts, carried-from links),
-> handoff history with forward carry links, the paginated activity feed, and
-> the overview's live recent activity are done. Notifications and settings are
-> scheduled in [`docs/backlog.md`](docs/backlog.md).
+> handoff history with forward carry links, the paginated activity feed, the
+> overview's live recent activity, in-app notifications with an unread bell,
+> workspace settings (rename, invite rotate/revoke, details for every member),
+> and account basics (display name, password change, sign out of all sessions)
+> are done. Day 7 hardening and docs are tracked in
+> [`docs/backlog.md`](docs/backlog.md).
 
 ## Stack
 
@@ -62,12 +65,12 @@ no Postgres install needed. Data persists in `./.data/relay`.
 | `npm run build` / `npm start` | Production build and serve. |
 | `npm run lint` | ESLint (Next flat config). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, activity formatting, workspaces, invites, handoffs, item lifecycle, activity feed). |
-| `npm run test:e2e` | Build, then run the Playwright smoke, invite, handoff, item-lifecycle, and activity/history journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
+| `npm test` | Vitest unit + PGlite integration tests (validation, slug, next-path, activity formatting, workspaces, invites, handoffs, item lifecycle, notifications, activity feed). |
+| `npm run test:e2e` | Build, then run the Playwright smoke, invite, handoff, item-lifecycle, activity/history, notifications, and settings/account journeys (needs `npx playwright install chromium` once, or `PLAYWRIGHT_CHANNEL=chrome` to reuse installed Chrome). |
 | `npm run db:generate` | Generate SQL migration from `src/db/schema` into `drizzle/`. |
 | `npm run db:migrate` | Apply migrations to PGlite or `DATABASE_URL`. |
 
-## How it works (Days 1–5)
+## How it works (Days 1–6)
 
 1. **Landing page** (`/`) explains the product with a hand-built handoff preview.
 2. **Sign up** (`/sign-up`) validates with Zod, creates the user + session via
@@ -126,7 +129,26 @@ no Postgres install needed. Data persists in `./.data/relay`.
    members, or unknown actions — raw JSON is never shown, and referenced
    handoffs are resolved only inside the same workspace. Page, overview, and
    handoff views read live database state on every request.
-10. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
+10. **Notifications** (`/app/[slug]/notifications`) are written in the same
+    transaction as the action that triggers them. Acknowledging, resolving, or
+    reopening an item notifies the original author (walking the carry-forward
+    chain back to the first copy) unless they acted on their own item; each
+    new handoff notifies the original author of every carried item once. The
+    header bell shows a server-rendered unread count refreshed via
+    `router.refresh()`; opening the inbox marks the caller's notifications read
+    (plus an explicit **Mark all read** button). Rows link to the handoff and
+    show the actor, item title, and handoff number.
+11. **Workspace settings** (`/app/[slug]/settings`) shows workspace details to
+    every member. Owners can rename the workspace (slug unchanged, logged as
+    `workspace.renamed`, reflected in the sidebar and page titles) and rotate
+    or revoke pending invite links (old links stop working immediately; a
+    rotated link is shown once). Role changes and member removal guard against
+    demoting or removing the last owner.
+12. **Account** (`/account`) lets any signed-in user change their display name,
+    change their password (current password checked by Better Auth, other
+    sessions signed out, this one kept), or sign out of all sessions. Another
+    user's session is never affected.
+13. **Sign out / sign in** (`/sign-in`) returns users to their first workspace or
     their validated `next` destination.
 
 ## Project structure
@@ -135,11 +157,11 @@ no Postgres install needed. Data persists in `./.data/relay`.
 drizzle/                 SQL migrations
 scripts/migrate.ts       migration runner (PGlite or Neon)
 docs/                    product spec, architecture, backlog
-src/app/                 routes: landing, (auth), onboarding, invite/[token], app/[slug], actions, api/auth
-src/components/          brand, ui, auth, onboarding, team, handoffs, activity, app shell + nav, marketing
+src/app/                 routes: landing, (auth), onboarding, invite/[token], app/[slug], account, actions, api/auth
+src/components/          brand, ui, auth, onboarding, team, handoffs, activity, notifications, settings, account, app shell + nav, marketing
 src/db/                  lazy database singleton + Drizzle schema
-src/lib/                 auth, session, validation, next-path, slug, activity, activity-format, form state, utils
-src/server/              workspace, invite, handoff, handoff-item, and activity services, tenant gate, request origin
+src/lib/                 auth, session, validation, next-path, slug, activity, activity-format, notification-format, form state, utils
+src/server/              workspace, invite, handoff, handoff-item, notification, and activity services, tenant gate, request origin
 ```
 
 ## Deploying
