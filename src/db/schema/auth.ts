@@ -1,6 +1,8 @@
 import {
+  bigint,
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -81,3 +83,18 @@ export const verification = pgTable(
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
+
+/**
+ * Better Auth rate-limit buckets (enabled in production via
+ * `rateLimit.storage: "database"` so limits hold across serverless instances).
+ *
+ * `lastRequest` stores epoch milliseconds. Better Auth's rate limiter requires
+ * an `id` column on the table even though its logical schema only exposes
+ * `key`, `count`, and `lastRequest`, so each row gets a generated text id.
+ */
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});

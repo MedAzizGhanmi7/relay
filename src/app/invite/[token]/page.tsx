@@ -13,6 +13,7 @@ import { getWorkspaceAccess } from "@/server/workspaces";
 
 export const metadata: Metadata = {
   title: "Workspace invite",
+  description: "You have been invited to join a team workspace on Relay.",
   robots: { index: false, follow: false },
 };
 

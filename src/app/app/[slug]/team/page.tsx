@@ -8,6 +8,8 @@ import { getWorkspaceContext } from "@/server/workspace-context";
 
 export const metadata: Metadata = {
   title: "Team",
+  description:
+    "The people in this workspace and single-use invite links for adding teammates.",
 };
 
 function expiryLabel(expiresAt: Date): string {

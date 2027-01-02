@@ -261,6 +261,21 @@ export const activityLog = pgTable(
 );
 
 /**
+ * Fixed-window counters for app-level actions that Better Auth's built-in
+ * auth limiter does not cover (for example invite acceptance). Kept separate
+ * from Better Auth's `rate_limit` table because its cleanup prunes rows on a
+ * much shorter window.
+ */
+export const actionRateLimit = pgTable("action_rate_limit", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+/**
  * In-app notification for one recipient. Written in the same transaction as the
  * item action that triggered it; never for a user acting on their own item.
  * Rows are scoped to a workspace and marked read via `read_at`.

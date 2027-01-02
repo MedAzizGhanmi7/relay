@@ -17,6 +17,8 @@ export async function generateMetadata({
       default: context.workspace.name,
       template: `%s · ${context.workspace.name}`,
     },
+    description: `Private workspace for ${context.workspace.name} on Relay.`,
+    robots: { index: false, follow: false },
   };
 }
 

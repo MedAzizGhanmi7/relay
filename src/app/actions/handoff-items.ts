@@ -42,6 +42,28 @@ function revalidateHandoff(slug: string, handoffId: string): void {
   revalidatePath(`/app/${slug}/handoffs/${handoffId}`);
 }
 
+/** Reads are wrapped so a database failure becomes a friendly message. */
+async function loadAccess(userId: string, slug: string) {
+  try {
+    return { ok: true as const, access: await getWorkspaceAccess(userId, slug) };
+  } catch (error) {
+    console.error("Workspace access lookup failed:", error);
+    return { ok: false as const };
+  }
+}
+
+async function loadHandoff(workspaceId: string, handoffId: string) {
+  try {
+    return {
+      ok: true as const,
+      handoff: await getHandoffDetail(workspaceId, handoffId),
+    };
+  } catch (error) {
+    console.error("Handoff lookup failed:", error);
+    return { ok: false as const };
+  }
+}
+
 export async function transitionItemAction(
   prevState: ItemActionState,
   formData: FormData,
@@ -58,7 +80,14 @@ export async function transitionItemAction(
     return { status: "error", message: "Choose a valid item action." };
   }
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  const lookup = await loadAccess(session.user.id, slug);
+  if (!lookup.ok) {
+    return {
+      status: "error",
+      message: "We could not load this workspace. Please try again.",
+    };
+  }
+  const access = lookup.access;
   if (!access) {
     return {
       status: "error",
@@ -69,7 +98,14 @@ export async function transitionItemAction(
   // Scope the item to the handoff named in the URL before mutating: an item id
   // from another handoff or workspace is rejected without touching it. The
   // service re-checks membership and the state transition under row locks.
-  const handoff = await getHandoffDetail(access.workspace.id, handoffId);
+  const handoffResult = await loadHandoff(access.workspace.id, handoffId);
+  if (!handoffResult.ok) {
+    return {
+      status: "error",
+      message: "We could not load this handoff. Please try again.",
+    };
+  }
+  const handoff = handoffResult.handoff;
   if (!handoff || !handoff.items.some((item) => item.id === itemId)) {
     return {
       status: "error",
@@ -132,7 +168,14 @@ export async function addItemAction(
     };
   }
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  const lookup = await loadAccess(session.user.id, slug);
+  if (!lookup.ok) {
+    return {
+      status: "error",
+      message: "We could not load this workspace. Please try again.",
+    };
+  }
+  const access = lookup.access;
   if (!access) {
     return {
       status: "error",
@@ -140,7 +183,14 @@ export async function addItemAction(
     };
   }
 
-  const handoff = await getHandoffDetail(access.workspace.id, handoffId);
+  const handoffResult = await loadHandoff(access.workspace.id, handoffId);
+  if (!handoffResult.ok) {
+    return {
+      status: "error",
+      message: "We could not load this handoff. Please try again.",
+    };
+  }
+  const handoff = handoffResult.handoff;
   if (!handoff) {
     return {
       status: "error",

@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { getDb } from "@/db";
+import { getDb, type Database } from "@/db";
 import * as schema from "@/db/schema";
 
 const DEV_SECRET = "relay-local-development-secret-do-not-use-in-production";
@@ -31,18 +31,35 @@ function getBaseUrl(): string {
   return "http://localhost:3000";
 }
 
-function createAuth() {
-  return betterAuth({
+/**
+ * Better Auth options, separated from the Next.js plugin so the same config
+ * can be instantiated against an in-memory test database.
+ *
+ * Rate limiting uses Better Auth's built-in rules and database storage:
+ * - default: 100 requests / 10s per IP
+ * - special: 3 requests / 10s per IP for /sign-in, /sign-up,
+ *   /change-password, and /change-email
+ * Storage is Postgres (`rate_limit` table) so limits hold across serverless
+ * instances instead of living in per-instance memory.
+ */
+export function buildAuthOptions(db: Database = getDb()) {
+  // The E2E suite performs several auth calls per run from one IP; the
+  // production default (3 auth attempts per 10s) would make it flaky.
+  // RELAY_E2E is only set by playwright.config.ts, never in deployments.
+  const isE2E = process.env.RELAY_E2E === "1";
+
+  return {
     appName: "Relay",
     baseURL: getBaseUrl(),
     secret: getAuthSecret(),
-    database: drizzleAdapter(getDb(), {
-      provider: "pg",
+    database: drizzleAdapter(db, {
+      provider: "pg" as const,
       schema: {
         user: schema.user,
         session: schema.session,
         account: schema.account,
         verification: schema.verification,
+        rateLimit: schema.rateLimit,
       },
     }),
     emailAndPassword: {
@@ -55,12 +72,18 @@ function createAuth() {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
     },
-    // The E2E suite performs several auth calls per run from one IP; the
-    // production default (3 auth attempts per 10s) would make it flaky.
-    // RELAY_E2E is only set by playwright.config.ts, never in deployments.
-    ...(process.env.RELAY_E2E === "1"
-      ? { rateLimit: { enabled: false } }
-      : {}),
+    rateLimit: isE2E
+      ? { enabled: false }
+      : {
+          enabled: process.env.NODE_ENV === "production",
+          storage: "database" as const,
+        },
+  };
+}
+
+function createAuth() {
+  return betterAuth({
+    ...buildAuthOptions(),
     // nextCookies must be the last plugin so auth cookies are written through
     // Next.js' cookie store in server actions and route handlers.
     plugins: [nextCookies()],

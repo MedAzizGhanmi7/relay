@@ -28,7 +28,7 @@ export function NotificationBell({
     >
       <Bell className="size-4" aria-hidden="true" />
       {unreadCount > 0 ? (
-        <span className="absolute -top-1 -right-1 inline-flex min-w-5 items-center justify-center rounded-full border border-ink bg-signal px-1.5 py-0.5 font-mono text-[0.6rem] leading-none font-bold text-white">
+        <span className="absolute -top-1 -right-1 inline-flex min-w-5 items-center justify-center rounded-full border border-ink bg-signal px-1.5 py-0.5 font-mono text-[0.6rem] leading-none font-bold text-ink">
           {unreadCount > 99 ? "99+" : unreadCount}
         </span>
       ) : null}

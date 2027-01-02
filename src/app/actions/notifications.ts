@@ -18,13 +18,13 @@ export async function markAllNotificationsReadAction(
   slug: string,
 ): Promise<MarkNotificationsReadResult> {
   const session = await requireActionSession();
-  const access = await getWorkspaceAccess(session.user.id, slug);
-
-  if (!access) {
-    return { ok: false };
-  }
 
   try {
+    const access = await getWorkspaceAccess(session.user.id, slug);
+    if (!access) {
+      return { ok: false };
+    }
+
     const marked = await markAllNotificationsRead(
       session.user.id,
       access.workspace.id,

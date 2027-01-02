@@ -10,6 +10,8 @@ import { getWorkspaceContext } from "@/server/workspace-context";
 
 export const metadata: Metadata = {
   title: "Handoffs",
+  description:
+    "Every shift handoff in this workspace, with the active handoff pinned first and completed handoffs kept as history.",
 };
 
 function CountsLine({ counts }: { counts: HandoffSummary["counts"] }) {

@@ -165,8 +165,16 @@ export async function signInAction(
     redirect(next);
   }
 
-  const workspaces = await getWorkspacesForUser(userId);
-  const firstWorkspace = workspaces[0];
+  let firstWorkspace: { slug: string } | undefined;
+  try {
+    const workspaces = await getWorkspacesForUser(userId);
+    firstWorkspace = workspaces[0];
+  } catch (error) {
+    // The session is already valid; onboarding re-checks for a workspace and
+    // has its own error boundary if the database is still unavailable.
+    console.error("Loading workspaces after sign-in failed:", error);
+    redirect("/onboarding");
+  }
 
   redirect(firstWorkspace ? `/app/${firstWorkspace.slug}` : "/onboarding");
 }
@@ -224,9 +232,15 @@ export async function updateDisplayNameAction(
   }
 
   revalidatePath("/account");
-  const workspaces = await getWorkspacesForUser(session.user.id);
-  for (const workspace of workspaces) {
-    revalidatePath(`/app/${workspace.slug}`, "layout");
+  try {
+    const workspaces = await getWorkspacesForUser(session.user.id);
+    for (const workspace of workspaces) {
+      revalidatePath(`/app/${workspace.slug}`, "layout");
+    }
+  } catch (error) {
+    // The name is already saved; cached workspace shells refresh on the next
+    // navigation even if this best-effort revalidation lookup fails.
+    console.error("Loading workspaces after name update failed:", error);
   }
 
   return { status: "success", message: "Display name updated." };

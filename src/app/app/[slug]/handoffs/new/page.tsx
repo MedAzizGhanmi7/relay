@@ -9,6 +9,8 @@ import { getWorkspaceContext } from "@/server/workspace-context";
 
 export const metadata: Metadata = {
   title: "New handoff",
+  description:
+    "Write the next shift handoff. Unresolved items from the active handoff carry forward automatically.",
 };
 
 export default async function NewHandoffPage({

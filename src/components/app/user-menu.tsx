@@ -54,10 +54,12 @@ export function UserMenu({
           onClick={() => setOpen((current) => !current)}
           aria-haspopup="true"
           aria-expanded={open}
-          aria-label="Account menu"
           className="flex w-full items-center gap-3 rounded-2xl border border-transparent px-2 py-2 text-left transition-colors hover:border-line hover:bg-paper"
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-forest text-xs font-bold text-paper">
+          <span
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-forest text-xs font-bold text-paper"
+            aria-hidden="true"
+          >
             {initials}
           </span>
           <span className="min-w-0 flex-1">
@@ -68,6 +70,7 @@ export function UserMenu({
               {user.email}
             </span>
           </span>
+          <span className="sr-only">Account menu</span>
           <ChevronDown
             className={cn(
               "size-4 shrink-0 text-ink-muted transition-transform",
@@ -82,10 +85,10 @@ export function UserMenu({
           onClick={() => setOpen((current) => !current)}
           aria-haspopup="true"
           aria-expanded={open}
-          aria-label="Account menu"
           className="inline-flex size-10 items-center justify-center rounded-full bg-forest text-xs font-bold text-paper"
         >
-          {initials}
+          <span aria-hidden="true">{initials}</span>
+          <span className="sr-only">Account menu</span>
         </button>
       )}
 

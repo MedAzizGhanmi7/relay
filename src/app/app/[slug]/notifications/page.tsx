@@ -27,6 +27,8 @@ import { getWorkspaceContext } from "@/server/workspace-context";
 
 export const metadata: Metadata = {
   title: "Notifications",
+  description:
+    "Updates when teammates acknowledge, resolve, reopen, or carry forward items you wrote.",
 };
 
 const ICONS: Record<NotificationIconKey, LucideIcon> = {

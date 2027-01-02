@@ -17,7 +17,7 @@ const baseClasses =
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "border border-ink bg-signal text-white shadow-[3px_3px_0_0_var(--color-ink)] hover:-translate-y-0.5 hover:bg-signal-deep hover:shadow-[4px_4px_0_0_var(--color-ink)] active:translate-y-0 active:shadow-[1px_1px_0_0_var(--color-ink)]",
+    "border border-ink bg-signal text-ink shadow-[3px_3px_0_0_var(--color-ink)] hover:-translate-y-0.5 hover:bg-signal-deep hover:text-white hover:shadow-[4px_4px_0_0_var(--color-ink)] active:translate-y-0 active:shadow-[1px_1px_0_0_var(--color-ink)]",
   dark: "border border-ink bg-ink text-paper shadow-[3px_3px_0_0_var(--color-signal)] hover:-translate-y-0.5 hover:bg-forest hover:shadow-[4px_4px_0_0_var(--color-signal)] active:translate-y-0 active:shadow-[1px_1px_0_0_var(--color-signal)]",
   outline:
     "border border-ink bg-paper-raised text-ink shadow-[3px_3px_0_0_var(--color-ink)] hover:-translate-y-0.5 hover:bg-white hover:shadow-[4px_4px_0_0_var(--color-ink)] active:translate-y-0 active:shadow-[1px_1px_0_0_var(--color-ink)]",

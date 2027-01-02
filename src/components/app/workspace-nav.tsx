@@ -77,7 +77,7 @@ export function WorkspaceNav({
                   <ArrowUpRight
                     className={cn(
                       "ml-auto size-3.5",
-                      active ? "text-paper/50" : "text-ink-muted/50",
+                      active ? "text-paper/70" : "text-ink-muted",
                     )}
                     aria-hidden="true"
                   />

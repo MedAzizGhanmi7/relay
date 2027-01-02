@@ -24,13 +24,26 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
+function getSiteUrl(): string {
+  const explicit = process.env.BETTER_AUTH_URL?.trim();
+  if (explicit) return explicit;
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return /^https?:\/\//.test(vercelUrl) ? vercelUrl : `https://${vercelUrl}`;
+  }
+  return "http://localhost:3000";
+}
+
+const siteDescription =
+  "Relay turns messy shift changes into a clear handoff. Every open item gets acknowledged, followed up, or carried forward so the next shift starts with context, not guesswork.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(getSiteUrl()),
   title: {
     default: "Relay — Shift handoffs without the gaps",
     template: "%s · Relay",
   },
-  description:
-    "Relay turns messy shift changes into a clear handoff. Every open item gets acknowledged, followed up, or carried forward so the next shift starts with context, not guesswork.",
+  description: siteDescription,
   applicationName: "Relay",
   keywords: [
     "shift handoff",
@@ -39,6 +52,18 @@ export const metadata: Metadata = {
     "team operations",
     "shift log",
   ],
+  openGraph: {
+    type: "website",
+    siteName: "Relay",
+    title: "Relay — Shift handoffs without the gaps",
+    description: siteDescription,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Relay — Shift handoffs without the gaps",
+    description: siteDescription,
+  },
 };
 
 export const viewport: Viewport = {

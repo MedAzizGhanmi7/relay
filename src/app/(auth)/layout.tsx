@@ -88,7 +88,7 @@ export default function AuthLayout({
                   <span
                     className={`flex size-6 shrink-0 items-center justify-center rounded-md border font-mono text-[0.62rem] font-bold ${
                       index === 0
-                        ? "border-ink bg-signal text-white"
+                        ? "border-ink bg-signal text-ink"
                         : "border-line-strong bg-paper-deep text-ink-soft"
                     }`}
                   >
@@ -124,7 +124,7 @@ export default function AuthLayout({
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2 text-sm text-paper/55">
+        <div className="relative z-10 flex items-center gap-2 text-sm text-paper/70">
           <span className="size-1.5 rounded-full bg-lime" />
           Built for teams that cannot afford a dropped detail.
         </div>

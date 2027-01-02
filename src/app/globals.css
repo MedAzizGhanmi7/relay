@@ -6,14 +6,14 @@
   --color-paper-deep: #e7dfd1;
   --color-ink: #16211b;
   --color-ink-soft: #46534b;
-  --color-ink-muted: #6d7972;
+  --color-ink-muted: #5a665f;
   --color-line: #d6cec0;
   --color-line-strong: #b7ad9b;
   --color-forest: #1c3a2f;
   --color-forest-deep: #0f241c;
   --color-forest-soft: #2b5342;
   --color-signal: #f25a2b;
-  --color-signal-deep: #cc4319;
+  --color-signal-deep: #b23a12;
   --color-signal-soft: #ffe2d5;
   --color-lime: #c9f16c;
   --color-lime-soft: #ebf8cd;
@@ -41,7 +41,7 @@
 
   ::selection {
     background-color: var(--color-signal);
-    color: #fff;
+    color: var(--color-ink);
   }
 
   :focus-visible {

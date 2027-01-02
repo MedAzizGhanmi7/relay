@@ -11,6 +11,7 @@ import { getWorkspacesForUser } from "@/server/workspaces";
 export const metadata: Metadata = {
   title: "Create your workspace",
   description: "Name your team's Relay workspace and start handing off cleanly.",
+  robots: { index: false, follow: false },
 };
 
 const steps = [
@@ -94,7 +95,7 @@ export default async function OnboardingPage() {
                     <span
                       className={`flex size-9 shrink-0 items-center justify-center rounded-full border font-mono text-[0.68rem] font-bold ${
                         isCurrent
-                          ? "border-paper/20 bg-signal text-white"
+                          ? "border-paper/20 bg-signal text-ink"
                           : "border-line-strong bg-paper text-ink-soft"
                       }`}
                     >
@@ -106,7 +107,7 @@ export default async function OnboardingPage() {
                       </p>
                       <p
                         className={`mt-0.5 text-sm ${
-                          isCurrent ? "text-paper/60" : "text-ink-muted"
+                          isCurrent ? "text-paper/75" : "text-ink-muted"
                         }`}
                       >
                         {step.description}

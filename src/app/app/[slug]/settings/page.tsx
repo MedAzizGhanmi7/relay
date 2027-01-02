@@ -18,6 +18,8 @@ import { getWorkspaceMemberCount } from "@/server/workspaces";
 
 export const metadata: Metadata = {
   title: "Settings",
+  description:
+    "Workspace details, rename controls, and pending invite links for owners.",
 };
 
 function pendingExpiryLabel(expiresAt: Date, now: Date): string {

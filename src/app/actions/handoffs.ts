@@ -50,7 +50,16 @@ export async function createHandoffAction(
     };
   }
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  let access: Awaited<ReturnType<typeof getWorkspaceAccess>>;
+  try {
+    access = await getWorkspaceAccess(session.user.id, slug);
+  } catch (error) {
+    console.error("Workspace access lookup failed:", error);
+    return {
+      status: "error",
+      message: "We could not load this workspace. Please try again.",
+    };
+  }
   if (!access) {
     return {
       status: "error",

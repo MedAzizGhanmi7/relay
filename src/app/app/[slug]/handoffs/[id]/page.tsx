@@ -26,9 +26,26 @@ import { getHandoffDetail, type HandoffDetailItem } from "@/server/handoffs";
 import { listWorkspaceMembers } from "@/server/invites";
 import { getWorkspaceContext } from "@/server/workspace-context";
 
-export const metadata: Metadata = {
-  title: "Handoff",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string; id: string }>;
+}): Promise<Metadata> {
+  const { slug, id } = await params;
+  const context = await getWorkspaceContext(slug);
+  const handoff = await getHandoffDetail(context.workspace.id, id);
+
+  if (!handoff) {
+    notFound();
+  }
+
+  return {
+    title: `Handoff #${handoff.sequence}: ${handoff.title}`,
+    description:
+      handoff.summary ||
+      `${handoff.counts.total} items in handoff #${handoff.sequence} for ${context.workspace.name}.`,
+  };
+}
 
 const STATUS_GROUPS: {
   status: HandoffDetailItem["status"];
@@ -295,7 +312,8 @@ export default async function HandoffDetailPage({
         </p>
       ) : null}
 
-      <dl
+      <div
+        role="group"
         className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4"
         aria-label="Handoff item counts"
       >
@@ -306,15 +324,17 @@ export default async function HandoffDetailPage({
             aria-label={`${item.short}: ${item.value}`}
             className="rounded-2xl border border-line bg-paper-raised p-4"
           >
-            <dt className="font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
-              {item.short}
-            </dt>
-            <dd className="mt-1.5 font-display text-3xl leading-none font-bold">
-              {item.value}
-            </dd>
+            <dl>
+              <dt className="font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
+                {item.short}
+              </dt>
+              <dd className="mt-1.5 font-display text-3xl leading-none font-bold">
+                {item.value}
+              </dd>
+            </dl>
           </div>
         ))}
-      </dl>
+      </div>
 
       <section
         aria-labelledby="handoff-items-heading"

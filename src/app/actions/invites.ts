@@ -17,6 +17,12 @@ import {
   rotateInvite,
   type AcceptedInvite,
 } from "@/server/invites";
+import { getClientAddress } from "@/server/client-address";
+import {
+  buildRateLimitKey,
+  consumeRateLimit,
+  INVITE_ACCEPT_RATE_LIMIT,
+} from "@/server/rate-limit";
 import { getRequestOrigin } from "@/server/request-origin";
 import { getWorkspaceAccess } from "@/server/workspaces";
 
@@ -24,6 +30,19 @@ function readField(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value : "";
 }
+
+/** Read access without letting a database failure surface as a raw error. */
+async function lookupWorkspaceAccess(userId: string, slug: string) {
+  try {
+    return { ok: true as const, access: await getWorkspaceAccess(userId, slug) };
+  } catch (error) {
+    console.error("Workspace access lookup failed:", error);
+    return { ok: false as const };
+  }
+}
+
+const ACCESS_LOOKUP_FAILED =
+  "We could not load this workspace. Please try again.";
 
 export async function createInviteAction(
   prevState: InviteFormState,
@@ -43,7 +62,11 @@ export async function createInviteAction(
     };
   }
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  const lookup = await lookupWorkspaceAccess(session.user.id, slug);
+  if (!lookup.ok) {
+    return { status: "error", message: ACCESS_LOOKUP_FAILED };
+  }
+  const access = lookup.access;
   if (!access || access.role !== "owner") {
     return {
       status: "error",
@@ -92,7 +115,11 @@ export async function rotateInviteAction(
   const slug = readField(formData, "slug");
   const inviteId = readField(formData, "inviteId");
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  const lookup = await lookupWorkspaceAccess(session.user.id, slug);
+  if (!lookup.ok) {
+    return { status: "error", message: ACCESS_LOOKUP_FAILED };
+  }
+  const access = lookup.access;
   if (!access || access.role !== "owner") {
     return {
       status: "error",
@@ -145,7 +172,11 @@ export async function revokeInviteAction(
   const slug = readField(formData, "slug");
   const inviteId = readField(formData, "inviteId");
 
-  const access = await getWorkspaceAccess(session.user.id, slug);
+  const lookup = await lookupWorkspaceAccess(session.user.id, slug);
+  if (!lookup.ok) {
+    return { status: "error", message: ACCESS_LOOKUP_FAILED };
+  }
+  const access = lookup.access;
   if (!access || access.role !== "owner") {
     return {
       status: "error",
@@ -180,6 +211,28 @@ export async function acceptInviteAction(
 
   const session = await requireActionSession();
   const token = readField(formData, "token");
+
+  // Invite acceptance is a server action, so Better Auth's HTTP rate limiter
+  // does not cover it. Limit per client IP (hashed) and fall back to the
+  // signed-in user when no proxy header is available.
+  try {
+    const identifier =
+      (await getClientAddress()) ?? `user:${session.user.id}`;
+    const decision = await consumeRateLimit(
+      buildRateLimitKey("invite-accept", identifier),
+      INVITE_ACCEPT_RATE_LIMIT,
+    );
+    if (!decision.allowed) {
+      return {
+        status: "error",
+        message: "Too many invite attempts. Wait a few minutes, then try again.",
+      };
+    }
+  } catch (error) {
+    // Fail open: a limiter outage should not block a legitimate invitee, and
+    // the invite service still enforces every single-use and expiry rule.
+    console.error("Invite acceptance rate limit check failed:", error);
+  }
 
   let accepted: AcceptedInvite;
   try {

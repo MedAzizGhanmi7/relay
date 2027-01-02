@@ -9,6 +9,9 @@ import { getWorkspacesForUser } from "@/server/workspaces";
 
 export const metadata: Metadata = {
   title: "Account",
+  description:
+    "Update your display name, change your password, and manage your Relay sessions.",
+  robots: { index: false, follow: false },
 };
 
 export default async function AccountLayout({

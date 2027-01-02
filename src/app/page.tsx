@@ -264,11 +264,11 @@ export default function HomePage() {
                       <p className="text-[0.82rem] leading-snug font-semibold text-paper">
                         Cold bar fridge is reading 9°C
                       </p>
-                      <span className="shrink-0 rounded-full bg-signal px-2.5 py-1 font-mono text-[0.54rem] font-semibold tracking-[0.08em] text-white uppercase">
+                      <span className="shrink-0 rounded-full bg-signal px-2.5 py-1 font-mono text-[0.54rem] font-semibold tracking-[0.08em] text-ink uppercase">
                         High
                       </span>
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between gap-3 text-[0.7rem] text-paper/50">
+                    <div className="mt-2.5 flex items-center justify-between gap-3 text-[0.7rem] text-paper/70">
                       <span>Owner: Maya</span>
                       <span className="font-mono text-[0.58rem] tracking-[0.08em] uppercase">
                         Due 6:00 AM
@@ -303,7 +303,7 @@ export default function HomePage() {
                       <p className="text-[0.82rem] leading-tight font-semibold text-paper">
                         Maya acknowledged
                       </p>
-                      <p className="mt-0.5 text-[0.7rem] text-paper/50">
+                      <p className="mt-0.5 text-[0.7rem] text-paper/70">
                         Pastry delivery · 19:42
                       </p>
                     </div>
@@ -337,10 +337,10 @@ export default function HomePage() {
                 <div className="mt-auto pt-8">
                   <div className="rounded-xl border border-paper/10 bg-forest-deep/75 p-3.5">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="font-mono text-[0.6rem] font-semibold tracking-[0.1em] text-paper/50 uppercase">
+                      <span className="font-mono text-[0.6rem] font-semibold tracking-[0.1em] text-paper/70 uppercase">
                         Handoff #14
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-signal px-2.5 py-1 font-mono text-[0.56rem] font-semibold tracking-[0.08em] text-white uppercase">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-signal px-2.5 py-1 font-mono text-[0.56rem] font-semibold tracking-[0.08em] text-ink uppercase">
                         → Handoff #15
                       </span>
                     </div>

@@ -32,6 +32,7 @@ export async function generateMetadata({
 
   return {
     title: { absolute: `Workspace overview · ${context.workspace.name}` },
+    description: `The active handoff, open items, and recent activity for ${context.workspace.name}.`,
   };
 }
 
@@ -199,7 +200,8 @@ export default async function WorkspaceOverviewPage({
                   </span>
                 </div>
 
-                <dl
+                <div
+                  role="group"
                   className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3"
                   aria-label="Active handoff item counts"
                 >
@@ -223,15 +225,17 @@ export default async function WorkspaceOverviewPage({
                       aria-label={`${item.short}: ${item.value}`}
                       className="rounded-2xl border border-line bg-paper p-4"
                     >
-                      <dt className="font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
-                        {item.short}
-                      </dt>
-                      <dd className="mt-1.5 font-display text-3xl leading-none font-bold">
-                        {item.value}
-                      </dd>
+                      <dl>
+                        <dt className="font-mono text-[0.6rem] font-semibold tracking-[0.12em] text-ink-muted uppercase">
+                          {item.short}
+                        </dt>
+                        <dd className="mt-1.5 font-display text-3xl leading-none font-bold">
+                          {item.value}
+                        </dd>
+                      </dl>
                     </div>
                   ))}
-                </dl>
+                </div>
 
                 <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
                   <ButtonLink
@@ -488,7 +492,7 @@ export default async function WorkspaceOverviewPage({
                   {context.workspace.name.trim().charAt(0).toUpperCase() || "R"}
                 </span>
                 <div className="min-w-0">
-                  <p className="font-mono text-[0.58rem] font-semibold tracking-[0.16em] text-paper/50 uppercase">
+                  <p className="font-mono text-[0.58rem] font-semibold tracking-[0.16em] text-paper/70 uppercase">
                     Your workspace
                   </p>
                   <h2
@@ -502,25 +506,25 @@ export default async function WorkspaceOverviewPage({
 
               <dl className="mt-5 space-y-3 border-t border-paper/10 pt-4 text-sm">
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="flex items-center gap-2 text-paper/55">
+                  <dt className="flex items-center gap-2 text-paper/70">
                     <ShieldCheck className="size-4" aria-hidden="true" />
                     Your role
                   </dt>
                   <dd className="font-semibold">{roleLabel}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="flex items-center gap-2 text-paper/55">
+                  <dt className="flex items-center gap-2 text-paper/70">
                     <Users className="size-4" aria-hidden="true" />
                     Team
                   </dt>
                   <dd className="font-semibold">{memberLabel}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="text-paper/55">Created</dt>
+                  <dt className="text-paper/70">Created</dt>
                   <dd className="font-semibold">{createdLabel}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="text-paper/55">Workspace link</dt>
+                  <dt className="text-paper/70">Workspace link</dt>
                   <dd className="max-w-[10rem] truncate font-mono text-[0.7rem] text-lime">
                     /app/{context.workspace.slug}
                   </dd>

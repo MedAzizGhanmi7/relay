@@ -12,6 +12,8 @@ import { getWorkspaceContext } from "@/server/workspace-context";
 
 export const metadata: Metadata = {
   title: "Activity",
+  description:
+    "The append-only history of handoffs, acknowledgements, resolutions, and carry-forwards in this workspace.",
 };
 
 function parsePage(value: string | string[] | undefined): number {

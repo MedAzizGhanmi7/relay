@@ -96,7 +96,7 @@ test("creates a handoff with validation, updates the overview, and unlocks the H
   await expect(
     page.getByRole("heading", { level: 1, name: "Evening → Morning" }),
   ).toBeVisible();
-  await expect(page.getByText("Handoff #1")).toBeVisible();
+  await expect(page.getByText("Handoff #1", { exact: true })).toBeVisible();
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
   await expect(
     page.getByText("Two open items for the morning shift."),
@@ -229,7 +229,7 @@ test("the next handoff supersedes the active one and carries unresolved items fo
   await expect(
     page.getByRole("heading", { level: 1, name: "Night → Day" }),
   ).toBeVisible();
-  await expect(page.getByText("Handoff #2")).toBeVisible();
+  await expect(page.getByText("Handoff #2", { exact: true })).toBeVisible();
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: "Open: 3" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Acknowledged: 0" })).toBeVisible();
@@ -327,11 +327,18 @@ test("unknown and malformed handoff ids return 404", async ({ page }) => {
   const malformed = await page.goto(`${workspaceUrl}/handoffs/not-a-uuid`);
   expect(malformed?.status()).toBe(404);
   await expect(
-    page.getByRole("heading", { name: "This page is not on your shift." }),
+    page.getByRole("heading", {
+      name: "This handoff is not in this workspace.",
+    }),
   ).toBeVisible();
 
   const unknown = await page.goto(
     `${workspaceUrl}/handoffs/00000000-0000-4000-8000-000000000000`,
   );
   expect(unknown?.status()).toBe(404);
+  await expect(
+    page.getByRole("heading", {
+      name: "This handoff is not in this workspace.",
+    }),
+  ).toBeVisible();
 });

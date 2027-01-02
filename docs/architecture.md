@@ -12,7 +12,7 @@
 | Validation | Zod 4 | Shared between server actions and tests. |
 | Local DB | PGlite (`@electric-sql/pglite`, persisted in `.data/relay`) | Real Postgres engine, zero install, matches production SQL. |
 | Production DB | Neon serverless Postgres (`@neondatabase/serverless` Pool + `drizzle-orm/neon-serverless`) | Works on Vercel serverless; supports interactive transactions (`neon-http` does not). |
-| Tests | Vitest 5 (unit + PGlite integration), Playwright (smoke) | Fast service-level tests against real Postgres semantics. |
+| Tests | Vitest 5 (unit + PGlite integration), Playwright + axe | Fast service-level tests against real Postgres semantics, plus real-browser journeys and accessibility scans. |
 
 > Note on `node_modules/next/dist/docs`: this project pinned Next 16.5.3. Cache
 > Components / `partialPrefetching` are disabled in `next.config.ts` so cookie
@@ -386,16 +386,28 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
   non-member workspace 404 and duplicate email; invites cover a two-user
   journey (owner creates link → invitee signs up via `?next=` → accepts →
   becomes a member; reuse and already-member states; non-owner has no invite
-  form; off-site `next` ignored; mobile Team + Handoffs links with Settings
-  visibly locked);
+  form; off-site `next` ignored; mobile Team, Handoffs, Activity, and Settings
+  links with active states);
   handoffs cover validation, creating a two-item handoff (priority, owner,
   due), detail counts, the overview active card replacing the empty state and
   advancing setup progress, a second handoff superseding the first with
-  carried items and index/detail state, and 404 for unknown/malformed ids. Runs
-  a production build on port 3100 with an isolated `PGLITE_DATA_DIR`
+  carried items and index/detail state, and 404 for unknown/malformed ids.
+  `notifications.spec.ts` covers two-user notifications, carry-forward
+  notifications, self-actions staying silent, and read-state clearing;
+  `settings-account.spec.ts` covers rename, invite rotation/revocation,
+  read-only member settings, display name, password change, and sign-out;
+  `accessibility.spec.ts` runs axe (WCAG 2.0/2.1/2.2 A + AA) across public,
+  signed-in, and 404 pages plus keyboard skip-link and focus-ring checks.
+  Runs a production build on port 3100 with an isolated `PGLITE_DATA_DIR`
   (`.data/e2e`) and `RELAY_E2E=1` (disables Better Auth's 3-per-10s limit for
   the test run only). `PLAYWRIGHT_CHANNEL=chrome` reuses an installed browser
   instead of Playwright's downloaded Chromium.
+- **Day 7 hardening tests:** `rate-limit.test.ts` exercises the atomic
+  fixed-window limiter against PGlite (allow, cap, retry-after, window reset,
+  independent buckets, raw-IP-free keys); `auth-rate-limit.test.ts` verifies
+  Better Auth database storage and E2E bypass; `demo-seed.test.ts` verifies
+  seed contents/order, determinism, idempotent reset, CLI refusal rules, and
+  demo-account sign-in through Better Auth.
 - **CI:** GitHub Actions on push/PR runs two jobs: `verify` (`npm ci`, `lint`,
   `typecheck`, `test`, `build`) and `e2e` (installs Chromium, runs the Playwright
   smoke suite). Both use throwaway auth secrets and no `DATABASE_URL`.
@@ -408,9 +420,15 @@ open ──acknowledge──▶ acknowledged ──resolve──▶ resolved
 - **No route-level middleware.** Server layout + per-action session checks are
   simpler to reason about and impossible to bypass via client navigation.
 - **Non-member → 404** instead of 403 to avoid leaking existence of slugs.
-- **Settings stays visibly locked** ("Soon") in the nav so the UI does not
-  pretend to ship features that do not exist yet. Overview, Handoffs, Activity,
-  and Team are real links with path-based active state.
+- **Overview, Handoffs, Activity, Team, and Settings are all real links** with
+  path-based active state; each route's layout and page re-check membership
+  server-side rather than relying on the nav.
+- **Rate limits live in Postgres, not process memory.** Better Auth's built-in
+  limiter uses the `rate_limit` table in production, and invite acceptance
+  uses an atomic fixed-window upsert in `action_rate_limit`. Serverless
+  instances do not share memory, so an in-memory limiter would be advisory at
+  best. The app-level limiter fails open on a counter-store error so a
+  transient database problem cannot block legitimate invitees.
 - **Activity is page-based, not infinite.** `?page=` keeps the feed shareable
   and server-rendered without client state; 20 rows per page is plenty for a
   small team's shift history, and the index `(workspace_id, created_at)` keeps
