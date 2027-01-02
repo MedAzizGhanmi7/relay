@@ -27,6 +27,14 @@ const mono = JetBrains_Mono({
 function getSiteUrl(): string {
   const explicit = process.env.BETTER_AUTH_URL?.trim();
   if (explicit) return explicit;
+  // Prefer the stable production domain for canonical/Open Graph URLs; fall
+  // back to the per-deployment URL on previews before a custom domain exists.
+  const productionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (productionUrl) {
+    return /^https?:\/\//.test(productionUrl)
+      ? productionUrl
+      : `https://${productionUrl}`;
+  }
   const vercelUrl = process.env.VERCEL_URL?.trim();
   if (vercelUrl) {
     return /^https?:\/\//.test(vercelUrl) ? vercelUrl : `https://${vercelUrl}`;
